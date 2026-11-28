@@ -1,4 +1,5 @@
 import type { Ability } from "./abilities";
+import type { NonManaCost } from "./costs";
 import type { EffectTarget } from "./effects";
 import type { EffectId, ObjectId, PlayerId, Timestamp } from "./ids";
 import type { Color, ManaCost } from "./mana";
@@ -77,7 +78,10 @@ export type PlayerRulesModification =
           what?: ObjectPredicate;
           increase?: ManaCost;
           reduce?: ManaCost;
+          /** Prevents the total mana in a cost from being below a given number */
+          manaCostFloor?: number;
           includeManaAbilities?: boolean;
+          addComponents?: NonManaCost[];
       }>;
 
 export type RulesModification = ObjectRulesModification | PlayerRulesModification;

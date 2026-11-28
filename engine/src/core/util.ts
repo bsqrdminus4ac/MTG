@@ -52,3 +52,5 @@ export function addToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
         map.set(key, [value]);
     }
 }
+
+export type OfKind<T extends { kind: string }, K extends T["kind"]> = Extract<T, { kind: K }>;

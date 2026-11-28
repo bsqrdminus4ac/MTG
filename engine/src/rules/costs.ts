@@ -2,7 +2,7 @@ import { applySequentially, fail, isTrue, ok, type ApplyResult } from "../core/r
 import { assertNever, withEntry } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
 import { getCharacteristics, snapshotObject } from "../model/characteristics";
-import type { Cost, CostComponent, ResolvedCost, ResolvedCostComponent } from "../model/costs";
+import type { Cost, CostComponent, NonManaCost, ResolvedCost, ResolvedCostComponent } from "../model/costs";
 import { evalObjectPredicate } from "../model/evalPredicates";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { combineManaCosts, payMana, type ManaCost } from "../model/mana";
@@ -28,18 +28,20 @@ export function calculateFinalCost(state: GameState, scope: EvalScope, ability: 
     if (!allCosts) return { mana: null, components: [], changes: [] };
     const flattenedCosts = resolveOptionals(state, scope, allCosts);
 
-    let nonMana: ResolvedCost = [];
+    let nonMana: Exclude<NonManaCost, { kind: "optional" }>[] = [];
     let mana: ManaCost | null = null;
     for (const cost of flattenedCosts) {
         if (cost.kind === "mana") mana = combineManaCosts(mana, cost.cost);
         else {
-            const resolved = resolveCost(state, scope, cost);
-            if (resolved) nonMana = [...nonMana, resolved];
+            nonMana.push(cost);
         }
     }
-    mana = getTotalCostModifications(state, scope.controller, scope.source, ability, mana);
 
-    return { mana, components: nonMana, changes: [] };
+    const [finalMana, additionalCosts, changes] = getTotalCostModifications(state, scope, ability, mana);
+    const resolvedAdditional = resolveOptionals(state, scope, additionalCosts).filter((c) => c.kind !== "mana");
+    const finalNonMana = [...nonMana, ...resolvedAdditional].flatMap((c) => resolveCost(state, scope, c) ?? []);
+
+    return { mana: finalMana, components: finalNonMana, changes };
 }
 
 function resolveOptionals(state: GameState, scope: EvalScope, costs: Cost): Exclude<CostComponent, { kind: "optional" }>[] {

@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
+import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import type { ObjectMatch } from "../../src/model/continuous";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { ObjectPredicate } from "../../src/model/predicates";
 import type { GameState } from "../../src/model/state";
+import { calculateFinalCost } from "../../src/rules/costs";
 import {
     cantAttackDueToRestriction,
     cantBlockDueToRestriction,
@@ -104,6 +106,48 @@ const playerSource: CardDefinition = {
     ],
 };
 
+const costFloorSource: CardDefinition = {
+    ...playerSource,
+    id: cardDefId("cost-floor-source"),
+    name: "Cost Floor Source",
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            text: "Your spells cost at least one mana.",
+            effect: {
+                affects: { kind: "matchingPlayers", filter: { kind: "you" } },
+                modifications: [{ kind: "modifyCost", costOf: "spell", reduce: { generic: 1, pips: [] }, manaCostFloor: 1 }],
+            },
+        },
+    ],
+};
+
+const additionalCostSource: CardDefinition = {
+    ...costFloorSource,
+    id: cardDefId("additional-cost-source"),
+    name: "Additional Cost Source",
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            text: "Your spells cost 2 life.",
+            effect: {
+                affects: { kind: "matchingPlayers", filter: { kind: "you" } },
+                modifications: [{ kind: "modifyCost", costOf: "spell", addComponents: [{ kind: "payLife", amount: 2 }] }],
+            },
+        },
+    ],
+};
+
+const costedInstant: CardDefinition = {
+    ...instant,
+    id: cardDefId("costed-instant"),
+    name: "Costed Instant",
+    cost: [{ kind: "mana", cost: { generic: 1, pips: [] } }],
+    abilities: [{ kind: "spell", targets: [], effects: [], text: "" }],
+};
+
 function gameWithCards(definitions: readonly CardDefinition[]): GameState {
     return createGame(definitions, [
         { id: alice, deck: definitions.flatMap((definition) => [definition.id, definition.id]) },
@@ -152,6 +196,41 @@ describe("restriction affected sets and predicates", () => {
         expect(cantCastDueToRestriction(state, bob, bobsInstant.newId)).toBe(true);
         expect(cantCastDueToRestriction(state, bob, bobsBear.newId)).toBe(false);
         expect(cantCastDueToRestriction(state, alice, alicesInstant.newId)).toBe(false);
+    });
+
+    test("mana cost floor prevents a cost reduction from making a spell free", () => {
+        let state = gameWithCards([costFloorSource, costedInstant]);
+        const source = moveDefinition(state, alice, costFloorSource, "battlefield");
+        state = source.state;
+        const spellObject = moveDefinition(state, alice, costedInstant, "hand");
+        state = spellObject.state;
+        const spell: AbilityOfKind<"spell"> = { kind: "spell", targets: [], effects: [], text: "" };
+
+        const finalCost = calculateFinalCost(
+            state,
+            { source: spellObject.newId, controller: alice, bindings: {} },
+            spell,
+        );
+
+        expect(finalCost.mana).toEqual({ generic: 1, pips: [] });
+    });
+
+    test("static abilities add additional cost components to spells", () => {
+        let state = gameWithCards([additionalCostSource, costedInstant]);
+        const source = moveDefinition(state, alice, additionalCostSource, "battlefield");
+        state = source.state;
+        const spellObject = moveDefinition(state, alice, costedInstant, "hand");
+        state = spellObject.state;
+        const spell: AbilityOfKind<"spell"> = { kind: "spell", targets: [], effects: [], text: "" };
+
+        const finalCost = calculateFinalCost(
+            state,
+            { source: spellObject.newId, controller: alice, bindings: {} },
+            spell,
+        );
+
+        expect(finalCost.mana).toEqual({ generic: 1, pips: [] });
+        expect(finalCost.components).toEqual([{ kind: "payLife", amount: 2 }]);
     });
 
     test("continuous object restrictions use matching-set predicates", () => {

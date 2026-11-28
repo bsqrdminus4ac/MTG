@@ -1,3 +1,4 @@
+import type { OfKind } from "../core/util";
 import type { StaticEffect } from "./continuous";
 import type { Cost } from "./costs";
 import type { Condition, Effect, TargetSpec } from "./effects";
@@ -30,7 +31,7 @@ export type Ability =
       }>
     | Readonly<{ kind: "static"; effect: StaticEffect; activeZones: readonly Zone[] | "all"; text: string }>;
 
-export type AbilityOfKind<K extends Ability["kind"]> = Extract<Ability, { kind: K }>;
+export type AbilityOfKind<K extends Ability["kind"]> = OfKind<Ability, K>;
 
 export type AbilityRef = { kind: "printed"; index: number } | { kind: "granted"; from: GrantOrigin; index: number };
 
