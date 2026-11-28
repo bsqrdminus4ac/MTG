@@ -1,9 +1,10 @@
 import { badResult, goodResult, type Result } from "../core/result";
+import { withEntry } from "../core/util";
 import type { AbilityRef } from "../model/abilities";
 import { getCharacteristics } from "../model/characteristics";
 import type { ResolvedCost } from "../model/costs";
 import type { ObjectId, PlayerId } from "../model/ids";
-import type { EvalScope, GameState } from "../model/state";
+import type { Bindings, EvalScope, GameState } from "../model/state";
 import { findActivatableAbility } from "../rules/abilityQueries";
 import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices, type TotalCost } from "../rules/costs";
 import { cantCastDueToRestriction } from "../rules/restrictions";
@@ -27,12 +28,18 @@ export function checkCastable(state: GameState, player: PlayerId, card: ObjectId
     if (cantCastDueToRestriction(state, player, card)) return badResult("An ability prevents you from casting that card right now");
 
     // 3. targets (iterates objects)
-    const scope: EvalScope = { controller: player, source: card, bindings: {} };
-    if (!hasEnoughTargets(state, scope, spell.targets)) return badResult("There aren't enough legal targets");
+    if (!hasEnoughTargets(state, { controller: player, source: card, bindings: {} }, spell.targets)) return badResult("There aren't enough legal targets");
 
     // 4. mana (recursive search, so last)
+    let minTargetBindings: Bindings = {};
+    for (const [i, spec] of spell.targets.entries()) {
+        // Assumes costs only ever increase with number of targets, so we evaluate castability as if the min number of targets were selected
+        minTargetBindings = withEntry(minTargetBindings, `target.${i}`, spec.minCount);
+    }
+    const scope: EvalScope = { controller: player, source: card, bindings: minTargetBindings };
     const cost = calculateFinalCost(state, scope, spell);
-    if (!cost.mana || !couldPayFinalCost(state, scope, cost, [])) return badResult("You can't pay for that");
+    if (!cost.ok) return cost;
+    if (!cost.value.mana || !couldPayFinalCost(state, scope, "spell", cost.value, [])) return badResult("You can't pay for that");
     return goodResult(null);
 }
 
@@ -40,18 +47,24 @@ export function checkActivatable(state: GameState, player: PlayerId, source: Obj
     const abilityInfo = findActivatableAbility(state, player, source, abilityRef);
     if (!abilityInfo.ok) return abilityInfo;
 
-    const scope: EvalScope = { controller: player, source, bindings: {} };
-    if (!hasEnoughTargets(state, scope, abilityInfo.value.ability.targets)) return badResult("There aren't enough legal targets");
+    if (!hasEnoughTargets(state, { controller: player, source, bindings: {} }, abilityInfo.value.ability.targets)) return badResult("There aren't enough legal targets");
 
+    let minTargetBindings: Bindings = {};
+    for (const [i, spec] of abilityInfo.value.ability.targets.entries()) {
+        // Assumes costs only ever increase with number of targets, so we evaluate castability as if the min number of targets were selected
+        minTargetBindings = withEntry(minTargetBindings, `target.${i}`, spec.minCount);
+    }
+    const scope: EvalScope = { controller: player, source, bindings: minTargetBindings };
     const cost = calculateFinalCost(state, scope, abilityInfo.value.ability);
-    if (cost.mana && !couldPayFinalCost(state, scope, cost, [])) return badResult("You can't pay for that");
+    if (!cost.ok) return cost;
+    if (cost.value.mana && !couldPayFinalCost(state, scope, "activated", cost.value, [])) return badResult("You can't pay for that");
     return goodResult(null);
 }
 
 export type Pool = "sacrifice" | "discard";
 export type Demand = { component: number; candidates: ReadonlySet<ObjectId>; count: number };
 
-export function couldPayFinalCost(state: GameState, scope: EvalScope, cost: TotalCost, choicesSoFar: readonly (readonly ObjectId[])[]): boolean {
+export function couldPayFinalCost(state: GameState, scope: EvalScope, abilityKind: "spell" | "activated", cost: TotalCost, choicesSoFar: readonly (readonly ObjectId[])[]): boolean {
     const obj = state.objects[scope.source];
 
     // Life check
@@ -73,7 +86,7 @@ export function couldPayFinalCost(state: GameState, scope: EvalScope, cost: Tota
     if (!demandsSatisfiable(buildDemands(state, scope, "sacrifice", cost.components, choicesSoFar))) return false;
 
     // Discard
-    if (!demandsSatisfiable(buildDemands(state, scope, "discard", cost.components, choicesSoFar))) return false;
+    if (!demandsSatisfiable(buildDemands(state, scope, "discard", cost.components, choicesSoFar, abilityKind === "spell"))) return false;
 
     return true;
 }
@@ -84,6 +97,7 @@ export function buildDemands(
     pool: Pool,
     components: ResolvedCost,
     choices: readonly (readonly ObjectId[])[], // casting.costChoices, indexed by component
+    excludeSource?: boolean,
 ): Demand[] {
     const taken = new Set(choices.flat()); // already committed to some component
     const demands: Demand[] = [];
@@ -91,7 +105,7 @@ export function buildDemands(
         if (pool === "discard" && c.kind === "discard") {
             const remaining = c.amount - (choices[i]?.length ?? 0);
             if (remaining <= 0) return;
-            const candidates = getLegalDiscardChoices(state, scope, c.what).filter((id) => !taken.has(id));
+            const candidates = getLegalDiscardChoices(state, scope, excludeSource || false, c.what).filter((id) => !taken.has(id));
             demands.push({ component: i, candidates: new Set(candidates), count: remaining });
         } else if (pool === "sacrifice") {
             if (c.kind === "sacrificeSelf") {

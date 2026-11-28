@@ -1,4 +1,4 @@
-import { applySequentially, fail, isTrue, ok, type ApplyResult } from "../core/result";
+import { applySequentially, fail, goodResult, isTrue, ok, type ApplyResult, type Result } from "../core/result";
 import { assertNever, withEntry } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
 import { getCharacteristics, snapshotObject } from "../model/characteristics";
@@ -23,9 +23,9 @@ export function getAbilityCost(state: GameState, source: ObjectId, ability: Abil
     return ability.kind === "spell" ? (getCharacteristics(state, source)?.cost ?? null) : ability.cost;
 }
 
-export function calculateFinalCost(state: GameState, scope: EvalScope, ability: AbilityOfKind<"spell" | "activated">): TotalCost {
+export function calculateFinalCost(state: GameState, scope: EvalScope, ability: AbilityOfKind<"spell" | "activated">): Result<TotalCost> {
     const allCosts = getAbilityCost(state, scope.source, ability);
-    if (!allCosts) return { mana: null, components: [], changes: [] };
+    if (!allCosts) return goodResult({ mana: null, components: [], changes: [] });
     const flattenedCosts = resolveOptionals(state, scope, allCosts);
 
     let nonMana: Exclude<NonManaCost, { kind: "optional" }>[] = [];
@@ -39,9 +39,13 @@ export function calculateFinalCost(state: GameState, scope: EvalScope, ability: 
 
     const [finalMana, additionalCosts, changes] = getTotalCostModifications(state, scope, ability, mana);
     const resolvedAdditional = resolveOptionals(state, scope, additionalCosts).filter((c) => c.kind !== "mana");
-    const finalNonMana = [...nonMana, ...resolvedAdditional].flatMap((c) => resolveCost(state, scope, c) ?? []);
-
-    return { mana: finalMana, components: finalNonMana, changes };
+    const finalNonMana: ResolvedCostComponent[] = [];
+    for (const cost of [...nonMana, ...resolvedAdditional]) {
+        const resolved = resolveCost(state, scope, cost);
+        if (!resolved.ok) return resolved;
+        finalNonMana.push(resolved.value);
+    }
+    return goodResult({ mana: finalMana, components: finalNonMana, changes });
 }
 
 function resolveOptionals(state: GameState, scope: EvalScope, costs: Cost): Exclude<CostComponent, { kind: "optional" }>[] {
@@ -53,12 +57,12 @@ function resolveOptionals(state: GameState, scope: EvalScope, costs: Cost): Excl
     });
 }
 
-function resolveCost(state: GameState, scope: EvalScope, cost: Exclude<CostComponent, { kind: "optional" | "mana" }>): ResolvedCostComponent | null {
+function resolveCost(state: GameState, scope: EvalScope, cost: Exclude<CostComponent, { kind: "optional" | "mana" }>): Result<ResolvedCostComponent> {
     if (cost.kind === "payLife" || cost.kind === "sacrifice" || cost.kind === "discard") {
         const amount = resolveAmount(state, scope, cost.amount);
-        return amount.ok ? { ...cost, amount: amount.value } : null;
+        return amount.ok ? goodResult({ ...cost, amount: amount.value }) : amount;
     }
-    return cost;
+    return goodResult(cost);
 }
 
 export function getLegalSacrificeChoices(state: GameState, scope: EvalScope, filter?: ObjectPredicate | undefined): readonly ObjectId[] {
@@ -75,7 +79,7 @@ export function getLegalSacrificeChoices(state: GameState, scope: EvalScope, fil
     return legalChoices;
 }
 
-export function getLegalDiscardChoices(state: GameState, scope: EvalScope, filter?: ObjectPredicate | undefined): readonly ObjectId[] {
+export function getLegalDiscardChoices(state: GameState, scope: EvalScope, excludeSource: boolean, filter?: ObjectPredicate | undefined): readonly ObjectId[] {
     const p = state.players[scope.controller];
     if (!p) return [];
     const legalChoices: ObjectId[] = [];
@@ -83,6 +87,7 @@ export function getLegalDiscardChoices(state: GameState, scope: EvalScope, filte
     for (const objId of p.hand) {
         const snapshot = snapshotObject(state, objId);
         if (!snapshot) continue;
+        if (excludeSource && objId === scope.source) continue;
         if (!filter || isTrue(evalObjectPredicate(scope, snapshot, filter))) legalChoices.push(objId);
     }
     return legalChoices;
@@ -115,7 +120,7 @@ export function payCosts(
                 break;
             }
             case "payLife": {
-                steps.push((currentState: GameState) => loseLife(currentState, player, c.amount));
+                steps.push((currentState: GameState) => loseLife(currentState, player, c.amount, true));
                 break;
             }
             case "sacrifice": {

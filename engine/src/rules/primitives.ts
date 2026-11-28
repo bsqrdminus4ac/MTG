@@ -31,10 +31,11 @@ export function gainLife(state: GameState, player: PlayerId, amount: number): Ap
     return ok({ ...state, players: withEntry(state.players, player, { ...p, life: p.life + amount }) }, [{ type: "lifeChanged", player, delta: amount }]);
 }
 
-export function loseLife(state: GameState, player: PlayerId, amount: number): ApplyResult {
+export function loseLife(state: GameState, player: PlayerId, amount: number, preventNegative?: boolean): ApplyResult {
     const p = state.players[player];
     if (!p) return fail("Invalid player to lose life");
     if (amount <= 0) return ok(state, []);
+    if (preventNegative && p.life < amount) return fail("Player does not have enough life to lose");
     return ok({ ...state, players: withEntry(state.players, player, { ...p, life: p.life - amount }) }, [{ type: "lifeChanged", player, delta: -amount }]);
 }
 

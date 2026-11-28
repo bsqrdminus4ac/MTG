@@ -3,7 +3,7 @@ import { assertNever, withEntry } from "../core/util";
 import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
 import { costHasChoice } from "../model/costs";
 import { abilityChoice, chooseMany, chooseOne, objectChoice, yesNo, type Choice } from "../model/decisions";
-import { abilityText } from "../model/effects";
+import { abilityText, type TargetSpec } from "../model/effects";
 import type { GameEvent } from "../model/events";
 import { type ObjectId, type PlayerId } from "../model/ids";
 import { canPayMana, costStr } from "../model/mana";
@@ -77,12 +77,8 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
     const card = casting.card;
     const nextSpecIndex = casting.targetSpecsSelected.indexOf(false);
     if (nextSpecIndex === -1) {
-        let bindings = casting.bindings;
-        for (const [i, targets] of state.casting.targets.entries()) {
-            bindings = withEntry(bindings, `target.${i}`, targets); // Inject targets as "target.#" bindings for costs and effects to refer to
-        }
         // Targets have all been selected, go to optional cost selection step
-        return chooseOptionalCosts({ ...state, casting: { ...casting, bindings } }, events);
+        return chooseOptionalCosts(state, events);
     }
 
     const nextSpec = casting.ability.targets[nextSpecIndex];
@@ -97,14 +93,14 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
 
     const targetCastName = getCastName(state, state.casting);
     const options = buildTargetOptions(state, targetCastName, legalTargetsResult.value);
-
+    const maxAffordable = maxAffordableCount(state, casting, nextSpecIndex, nextSpec, legalTargetsResult.value.length);
     const nextState = openDecision(state, (id) =>
         chooseMany({
             id,
             options: options,
-            prompt: buildTargetPrompt(targetCastName, nextSpec),
+            prompt: buildTargetPrompt(targetCastName, nextSpec, maxAffordable),
             min: nextSpec.minCount,
-            max: nextSpec.maxCount,
+            max: maxAffordable,
             player: player,
             then: { kind: "selectAbilityTargets" },
             onCancel: { kind: "cancelAbility" },
@@ -112,6 +108,21 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
     );
 
     return ok(nextState, events);
+}
+
+function maxAffordableCount(state: GameState, casting: CastingInProgress, specIndex: number, spec: TargetSpec, legalCount: number): number {
+    const cap = Math.min(spec.maxCount, legalCount); // legalCount guards "any number" specs
+    for (let n = cap; n >= spec.minCount; n--) {
+        let bindings = withEntry(casting.bindings, `target.${specIndex}`, n);
+        for (let futureIndex = specIndex + 1; futureIndex < casting.ability.targets.length; futureIndex++) {
+            const futureSpec = casting.ability.targets[futureIndex];
+            if (futureSpec) bindings = withEntry(bindings, `target.${futureIndex}`, futureSpec.minCount);
+        }
+        const scope = { controller: casting.player, source: casting.card, bindings };
+        const cost = calculateFinalCost(state, scope, casting.ability);
+        if (cost.ok && couldPayFinalCost({ ...state, casting: { ...casting, cost: cost.value } }, scope, casting.ability.kind, cost.value, [])) return n;
+    }
+    return -1; // castability already passed at minCount, so this means a card-definition bug
 }
 
 export function applyTargetSelections(state: GameState, targets: Target[]): ApplyResult {
@@ -126,6 +137,7 @@ export function applyTargetSelections(state: GameState, targets: Target[]): Appl
             ...casting,
             targetSpecsSelected: newSpecs,
             targets: [...casting.targets, targets],
+            bindings: withEntry(casting.bindings, `target.${selectedSpecIndex}`, targets), // Inject targets as "target.#" bindings for costs and effects to refer to
         },
     };
     return selectTargetOptions(nextState, []);
@@ -171,8 +183,9 @@ function chooseOptionalCosts(state: GameState, events: readonly GameEvent[]): Ap
         source: casting.card,
     };
     const finalCost = calculateFinalCost(nextState, scope, casting.ability);
+    if (!finalCost.ok) return fail(finalCost.error);
     // Need to include the final cost in casting temporarily so that the mana payment forecasting that calls into payManaOptions doesn't error
-    if (!couldPayFinalCost({ ...nextState, casting: { ...casting, cost: finalCost } }, scope, finalCost, [])) {
+    if (!couldPayFinalCost({ ...nextState, casting: { ...casting, cost: finalCost.value } }, scope, casting.ability.kind, finalCost.value, [])) {
         return applyOptionalCostDecision(nextState, nextOptional.bindAs, false); // If we wouldn't be able to pay for this optional cost, bind it as false and move onto the next one
     }
 
@@ -182,6 +195,7 @@ function chooseOptionalCosts(state: GameState, events: readonly GameEvent[]): Ap
             player: casting.player,
             prompt: nextOptional.prompt,
             then: { kind: "chooseOptionalCosts", bindAs: nextOptional.bindAs },
+            onCancel: { kind: "cancelAbility" },
         }),
     );
     return ok(decisionState, events);
@@ -207,7 +221,8 @@ function lockTotalCost(state: GameState, events: readonly GameEvent[]): ApplyRes
         source: state.casting.card,
     };
     const finalCost = calculateFinalCost(state, scope, state.casting.ability);
-    return makeCostChoices({ ...state, casting: { ...state.casting, cost: finalCost } }, events); // Lock in final cost, then move on to cost choices
+    if (!finalCost.ok) return fail(finalCost.error);
+    return makeCostChoices({ ...state, casting: { ...state.casting, cost: finalCost.value } }, events); // Lock in final cost, then move on to cost choices
 }
 
 //#endregion
@@ -242,7 +257,7 @@ function makeCostChoices(state: GameState, events: readonly GameEvent[]): ApplyR
         bindings: casting.bindings,
     };
     if (nextChoice.kind === "discard") {
-        const demands = buildDemands(nextState, scope, "discard", casting.cost.components, casting.costChoices);
+        const demands = buildDemands(nextState, scope, "discard", casting.cost.components, casting.costChoices, false);
         const legalChoices = safePicks(demands, nextChoiceIndex);
         if (legalChoices.length < nextChoice.amount) return fail("Ended up with an illegal cost choice selection");
         nextState = openDecision(nextState, (id) =>

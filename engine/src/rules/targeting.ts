@@ -108,17 +108,18 @@ function collectTargets(state: GameState, scope: EvalScope, filter: TargetFilter
             return assertNever(filter);
     }
 }
-export function buildTargetPrompt(sourceName: string, spec: TargetSpec): string {
+export function buildTargetPrompt(sourceName: string, spec: TargetSpec, maxAffordable: number): string {
     let prompt = "Select ";
-    const targetDesc = spec.targetName ?? buildTargetFilterKind(spec.filter, spec.minCount !== 1 || spec.maxCount !== 1);
-    if (spec.minCount === 1 && spec.maxCount === 1) {
+    const targetDesc = spec.targetName ?? buildTargetFilterKind(spec.filter, spec.minCount !== 1 || maxAffordable !== 1);
+    if (spec.minCount === 1 && maxAffordable === 1) {
         prompt += `the ${targetDesc} to target `;
-    } else if (spec.minCount === spec.maxCount) {
+    } else if (spec.minCount === maxAffordable) {
         prompt += `${spec.minCount} ${targetDesc} `;
     } else {
-        prompt += `between ${spec.minCount} and ${spec.maxCount} ${targetDesc} `;
+        prompt += `between ${spec.minCount} and ${maxAffordable} ${targetDesc} `;
     }
     prompt += `for ${sourceName}`;
+    if (maxAffordable !== spec.maxCount) prompt += ` (you can only pay for ${maxAffordable})`;
     return prompt;
 }
 

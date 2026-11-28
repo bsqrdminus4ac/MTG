@@ -121,7 +121,7 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
             chooseMany({
                 id,
                 options: options,
-                prompt: buildTargetPrompt(triggerDesc, nextSpec),
+                prompt: buildTargetPrompt(triggerDesc, nextSpec, nextSpec.maxCount),
                 min: nextSpec.minCount,
                 max: nextSpec.maxCount,
                 player: currentTriggerInfo.trigger.controlller,

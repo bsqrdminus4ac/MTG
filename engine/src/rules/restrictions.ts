@@ -163,7 +163,7 @@ export function getTotalCostModifications(
     let currentCost = startingCost;
     currentCost = increases.reduce((total, next) => combineManaCosts(total, next), currentCost);
     currentCost = reductions.reduce((total, next) => subtractManaCosts(total, next), currentCost);
-    if (costFloor) currentCost = currentCost ? { generic: Math.max(currentCost.generic, costFloor - currentCost.pips.length), pips: currentCost.pips } : { generic: costFloor, pips: [] };
+    if (costFloor && currentCost) currentCost = { generic: Math.max(currentCost.generic, costFloor - currentCost.pips.length), pips: currentCost.pips };
     return [currentCost, additionalCosts, changes];
 }
 

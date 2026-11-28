@@ -172,6 +172,7 @@ export interface ManaResolutionInProgress {
     frames: readonly Frame[];
     bindings: Bindings;
     abilityDescription: string;
+    events: readonly GameEvent[]; // buffered until resolved
 }
 
 export interface PendingTrigger {

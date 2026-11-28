@@ -18,6 +18,11 @@ import { makeContinuousEffect, moveDefinition } from "../helpers";
 const alice = playerId("alice");
 const bob = playerId("bob");
 
+function getCost(result: ReturnType<typeof calculateFinalCost>) {
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+}
+
 const elf: CardDefinition = {
     id: cardDefId("elf"),
     name: "Elf",
@@ -206,11 +211,7 @@ describe("restriction affected sets and predicates", () => {
         state = spellObject.state;
         const spell: AbilityOfKind<"spell"> = { kind: "spell", targets: [], effects: [], text: "" };
 
-        const finalCost = calculateFinalCost(
-            state,
-            { source: spellObject.newId, controller: alice, bindings: {} },
-            spell,
-        );
+        const finalCost = getCost(calculateFinalCost(state, { source: spellObject.newId, controller: alice, bindings: {} }, spell));
 
         expect(finalCost.mana).toEqual({ generic: 1, pips: [] });
     });
@@ -223,11 +224,7 @@ describe("restriction affected sets and predicates", () => {
         state = spellObject.state;
         const spell: AbilityOfKind<"spell"> = { kind: "spell", targets: [], effects: [], text: "" };
 
-        const finalCost = calculateFinalCost(
-            state,
-            { source: spellObject.newId, controller: alice, bindings: {} },
-            spell,
-        );
+        const finalCost = getCost(calculateFinalCost(state, { source: spellObject.newId, controller: alice, bindings: {} }, spell));
 
         expect(finalCost.mana).toEqual({ generic: 1, pips: [] });
         expect(finalCost.components).toEqual([{ kind: "payLife", amount: 2 }]);

@@ -12,7 +12,6 @@ import { canPayMana, type ManaCost, type ManaPool } from "../model/mana";
 import type { Binding, EvalScope, Frame, GameState, ManaResolutionInProgress } from "../model/state";
 import { findActivatableAbility, getAllActivatableAbilities } from "../rules/abilityQueries";
 import { calculateFinalCost, payCosts } from "../rules/costs";
-import { detectTriggers } from "../rules/triggers";
 import { payManaOptions } from "./casting";
 import { ask, runFrames, stepFromApply, type StepResult } from "./effects";
 import { grantPriority } from "./priority";
@@ -93,8 +92,9 @@ export function activateManaAbility(state: GameState, player: PlayerId, source: 
 
     // Mana abilities don't use the stack (CR 605). We just resolve it immediately.
     const finalCost = calculateFinalCost(state, scope, ability);
-    if (finalCost.components.some((c) => costHasChoice(c.kind))) return fail("Mana abilities cannot can't currently pay costs that require choices");
-    const payResult = payCosts(state, player, sourceSnapshot, ability, finalCost, []);
+    if (!finalCost.ok) return fail(finalCost.error);
+    if (finalCost.value.components.some((c) => costHasChoice(c.kind))) return fail("Mana abilities can't currently pay costs that require choices");
+    const payResult = payCosts(state, player, sourceSnapshot, ability, finalCost.value, []);
     if (!payResult.ok) return fail(payResult.error);
 
     const resolving: ManaResolutionInProgress = {
@@ -104,6 +104,7 @@ export function activateManaAbility(state: GameState, player: PlayerId, source: 
         frames: [{ effects: ability.effects, pc: 0 }],
         bindings: {},
         abilityDescription: abilityText(ability, chars.name),
+        events: payResult.events,
     };
 
     return runManaAbilityResolution({ ...payResult.state, resolvingMana: resolving });
@@ -111,7 +112,7 @@ export function activateManaAbility(state: GameState, player: PlayerId, source: 
 
 export function runManaAbilityResolution(state: GameState): StepResult {
     let currentState: GameState = { ...state, pending: null };
-    const resolving = currentState.resolvingMana;
+    let resolving = currentState.resolvingMana;
     if (!resolving) return fail("No mana ability is resolving");
 
     const ctx: EffectContext = {
@@ -127,14 +128,11 @@ export function runManaAbilityResolution(state: GameState): StepResult {
 
     const result = runFrames(currentState, ctx, resolving.frames, resolving.bindings);
     if (!result.ok) return result;
-
+    resolving = { ...resolving, events: [...resolving.events, ...result.events] };
     if (result.waiting) {
-        currentState = { ...result.state, resolvingMana: { ...resolving, frames: result.frames, bindings: result.bindings ?? resolving.bindings } };
-        const triggerState = detectTriggers(currentState, result.events);
-        if (!triggerState.ok) return triggerState;
-        return ask(triggerState.state, triggerState.events);
+        return ask({ ...result.state, resolvingMana: { ...resolving, frames: result.frames, bindings: result.bindings ?? resolving.bindings } }, []);
     } else {
-        return stepFromApply(finishManaAbilityResolution(result.state, result.events));
+        return stepFromApply(finishManaAbilityResolution({ ...result.state, resolvingMana: resolving }));
     }
 }
 
@@ -151,7 +149,7 @@ export function handleManaAbilityDecision(state: GameState, bindAs: string, answ
     return runManaAbilityResolution({ ...state, resolvingMana: { ...resolving, frames: advanced, bindings: withEntry(resolving.bindings, bindAs, binding) } });
 }
 
-export function finishManaAbilityResolution(state: GameState, events: readonly GameEvent[]): ApplyResult {
+export function finishManaAbilityResolution(state: GameState): ApplyResult {
     const resolving = state.resolvingMana;
     if (!resolving) return fail("No mana ability is resolving");
     const event: GameEvent = {
@@ -161,20 +159,21 @@ export function finishManaAbilityResolution(state: GameState, events: readonly G
         description: resolving.abilityDescription,
         targets: [],
     };
-
-    const next = resolveTriggeredManaAbilities(state, [...events, event]);
+    let events = [...resolving.events, event];
+    const next = resolveTriggeredManaAbilities(state);
     if (!next.ok) return next;
+    events.push(...next.events);
 
     if (next.state.casting) {
-        return payManaOptions({ ...next.state, resolvingMana: null, casting: { ...next.state.casting, events: [...next.state.casting.events, event] } }, []);
+        return payManaOptions({ ...next.state, resolvingMana: null, casting: { ...next.state.casting, events: [...next.state.casting.events, ...events] } }, []);
+    } else {
+        return grantPriority({ ...next.state, resolvingMana: null, priority: { holder: resolving.player, consecutivePasses: 0 } }, events, resolving.player, 0);
     }
-
-    return grantPriority({ ...next.state, resolvingMana: null, priority: { holder: resolving.player, consecutivePasses: 0 } }, events, resolving.player, 0);
 }
 
-function resolveTriggeredManaAbilities(state: GameState, events: readonly GameEvent[]): ApplyResult {
+function resolveTriggeredManaAbilities(state: GameState): ApplyResult {
     // TODO: triggered mana abilities (CR 605.1b) resolve inline instead of going on the stack
-    return ok(state, events);
+    return ok(state, []);
 }
 
 const getTopFrame = (state: GameState): Frame | undefined => state.resolvingMana?.frames[state.resolvingMana.frames.length - 1];

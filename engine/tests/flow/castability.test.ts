@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { applyAction, submitAnswer } from "../../src/engine";
-import { safePicks, type Demand } from "../../src/flow/castability";
+import { checkActivatable, checkCastable, safePicks, type Demand } from "../../src/flow/castability";
 import { priorityOptions } from "../../src/flow/priority";
 import type { AbilityOfKind, AbilityRef } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
@@ -129,6 +129,54 @@ const mixedCostSpell: CardDefinition = {
     ],
 };
 
+const payLifeSpell = (amount: number): CardDefinition => ({
+    ...instant,
+    id: cardDefId(`castability-pay-life-${amount}`),
+    name: `Pay ${amount} Life`,
+    cost: [{ kind: "mana", cost: freeCost }, { kind: "payLife", amount }],
+});
+
+const discardSelfSpell: CardDefinition = {
+    ...instant,
+    id: cardDefId("castability-discard-self"),
+    name: "Discard Self Spell",
+    cost: [{ kind: "mana", cost: freeCost }, { kind: "discard", amount: 1 }],
+};
+
+const discardCardAbility: AbilityOfKind<"activated"> = {
+    kind: "activated",
+    cost: [{ kind: "mana", cost: freeCost }, { kind: "discard", amount: 1 }],
+    isManaAbility: false,
+    targets: [],
+    effects: [],
+    activateableZones: ["hand"],
+    timingRestriction: "instantSpeed",
+    text: "",
+};
+
+const discardAnotherCardAbility: AbilityOfKind<"activated"> = {
+    ...discardCardAbility,
+    cost: [
+        { kind: "mana", cost: freeCost },
+        { kind: "discard", amount: 1, what: { kind: "not", of: { kind: "isSource" } } },
+    ],
+};
+
+const targetCountLifeSpell: CardDefinition = {
+    ...instant,
+    id: cardDefId("castability-target-count-life"),
+    name: "Target Count Life Spell",
+    cost: [{ kind: "mana", cost: freeCost }, { kind: "payLife", amount: { kind: "bound", name: "target.0" } }],
+    abilities: [
+        {
+            kind: "spell",
+            targets: [{ filter: { kind: "player", filter: { kind: "anyPlayer" } }, minCount: 1, maxCount: 2 }],
+            effects: [],
+            text: "",
+        },
+    ],
+};
+
 const artifactCreature: CardDefinition = {
     ...creature,
     id: cardDefId("castability-artifact-creature"),
@@ -149,6 +197,33 @@ const unaffordableAbility: AbilityOfKind<"activated"> = {
     targets: [],
     effects: [],
     activateableZones: ["battlefield"],
+    timingRestriction: "instantSpeed",
+    text: "",
+};
+
+const tapAbility: AbilityOfKind<"activated"> = {
+    kind: "activated",
+    cost: [{ kind: "mana", cost: freeCost }, { kind: "tapSelf" }],
+    isManaAbility: false,
+    targets: [],
+    effects: [],
+    activateableZones: ["battlefield"],
+    timingRestriction: "instantSpeed",
+    text: "",
+};
+
+const doubleTapAbility: AbilityOfKind<"activated"> = {
+    ...tapAbility,
+    cost: [{ kind: "mana", cost: freeCost }, { kind: "tapSelf" }, { kind: "tapSelf" }],
+};
+
+const graveyardSacrificeAbility: AbilityOfKind<"activated"> = {
+    kind: "activated",
+    cost: [{ kind: "mana", cost: freeCost }, { kind: "sacrificeSelf" }],
+    isManaAbility: false,
+    targets: [],
+    effects: [],
+    activateableZones: ["graveyard"],
     timingRestriction: "instantSpeed",
     text: "",
 };
@@ -467,6 +542,88 @@ describe("castability and activatability options", () => {
 
         expect(offersCast(atPrecombatMain(abilitySource.state), spell.newId)).toBe(false);
         expect(offersActivation(abilitySource.state, abilitySource.newId, { kind: "printed", index: 0 })).toBe(false);
+    });
+
+    test.each([
+        ["at", 4, true],
+        ["below", 5, false],
+        ["above", 3, true],
+    ] as const)("checks a payLife cost %s the player's life total", (_relation, lifeCost, expected) => {
+        const spellDefinition = payLifeSpell(lifeCost);
+        const inHand = moveDefinition(game([spellDefinition], [spellDefinition]), alice, spellDefinition, "hand");
+        const playerState = inHand.state.players[alice];
+        if (!playerState) throw new Error("Missing Alice's player state");
+        const state = atPrecombatMain({
+            ...inHand.state,
+            players: { ...inHand.state.players, [alice]: { ...playerState, life: 4 } },
+        });
+
+        expect(checkCastable(state, alice, inHand.newId).ok).toBe(expected);
+    });
+
+    test("does not offer a tap ability when its source is already tapped", () => {
+        const sourceDefinition: CardDefinition = { ...creature, abilities: [tapAbility] };
+        const source = moveDefinition(game([sourceDefinition], [sourceDefinition]), alice, sourceDefinition, "battlefield");
+        const tappedState = {
+            ...source.state,
+            objects: { ...source.state.objects, [source.newId]: { ...source.state.objects[source.newId]!, tapped: true } },
+        };
+
+        expect(checkActivatable(atPrecombatMain(tappedState), alice, source.newId, { kind: "printed", index: 0 }).ok).toBe(false);
+    });
+
+    test("does not offer a tap ability to a summoning-sick creature", () => {
+        const sourceDefinition: CardDefinition = { ...creature, abilities: [tapAbility] };
+        const source = moveDefinition(game([sourceDefinition], [sourceDefinition]), alice, sourceDefinition, "battlefield");
+
+        expect(source.state.objects[source.newId]?.turnEnteredZone).toBe(source.state.turn.number);
+        expect(checkActivatable(atPrecombatMain(source.state), alice, source.newId, { kind: "printed", index: 0 }).ok).toBe(false);
+    });
+
+    test("does not offer an ability with two tapSelf components", () => {
+        const sourceDefinition: CardDefinition = { ...creature, abilities: [doubleTapAbility] };
+        const source = moveDefinition(game([sourceDefinition], [sourceDefinition]), alice, sourceDefinition, "battlefield");
+
+        expect(checkActivatable(atPrecombatMain(source.state), alice, source.newId, { kind: "printed", index: 0 }).ok).toBe(false);
+    });
+
+    test("does not offer a sacrificeSelf ability after its source leaves the battlefield", () => {
+        const sourceDefinition: CardDefinition = { ...creature, abilities: [graveyardSacrificeAbility] };
+        const source = moveDefinition(game([sourceDefinition], [sourceDefinition]), alice, sourceDefinition, "graveyard");
+
+        expect(checkActivatable(atPrecombatMain(source.state), alice, source.newId, { kind: "printed", index: 0 }).ok).toBe(false);
+    });
+
+    test("does not offer a discard-cost spell when it is its only card in hand", () => {
+        const inHand = moveDefinition(game([discardSelfSpell], [discardSelfSpell]), alice, discardSelfSpell, "hand");
+
+        expect(offersCast(atPrecombatMain(inHand.state), inHand.newId)).toBe(false);
+    });
+
+    test("offers a discard-card ability in hand when the source can discard itself", () => {
+        const sourceDefinition: CardDefinition = { ...instant, abilities: [discardCardAbility] };
+        const inHand = moveDefinition(game([sourceDefinition], [sourceDefinition]), alice, sourceDefinition, "hand");
+
+        expect(offersActivation(atPrecombatMain(inHand.state), inHand.newId, { kind: "printed", index: 0 })).toBe(true);
+    });
+
+    test("does not offer a discard-another-card ability in hand when the source is the only card", () => {
+        const sourceDefinition: CardDefinition = { ...instant, abilities: [discardAnotherCardAbility] };
+        const inHand = moveDefinition(game([sourceDefinition], [sourceDefinition]), alice, sourceDefinition, "hand");
+
+        expect(offersActivation(atPrecombatMain(inHand.state), inHand.newId, { kind: "printed", index: 0 })).toBe(false);
+    });
+
+    test("checks a target-count life cost when evaluating castability", () => {
+        const inHand = moveDefinition(game([targetCountLifeSpell], [targetCountLifeSpell]), alice, targetCountLifeSpell, "hand");
+        const playerState = inHand.state.players[alice];
+        if (!playerState) throw new Error("Missing Alice's player state");
+        const state = atPrecombatMain({
+            ...inHand.state,
+            players: { ...inHand.state.players, [alice]: { ...playerState, life: 0 } },
+        });
+
+        expect(checkCastable(state, alice, inHand.newId).ok).toBe(false);
     });
 
     test("offers only picks that preserve mixed discard and sacrifice costs", () => {
