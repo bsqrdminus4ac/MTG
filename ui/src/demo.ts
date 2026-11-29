@@ -2,6 +2,7 @@ import { createGame, drawCard, moveObject, playerId, withPriorityDecision, type 
 
 import {
     ALL_DEFINITIONS,
+    altar,
     arcaneElf,
     bear,
     bloodIdol,
@@ -184,14 +185,14 @@ export function costTestGame(): GameState {
     const players = [
         {
             player: ALICE,
-            cards: [plains, forest, island, confluence, medallion, bloodIdol, tollBooth, sacOutlet, bear, manaBargain, taxSphere, pitchBolt, bear, drake, bolt],
-            battlefield: [plains, forest, island, confluence, medallion, bloodIdol, tollBooth, sacOutlet, bear],
+            cards: [plains, forest, island, confluence, medallion, bloodIdol, tollBooth, sacOutlet, altar, bear, manaBargain, taxSphere, pitchBolt, bear, drake, bolt],
+            battlefield: [plains, forest, island, confluence, medallion, bloodIdol, tollBooth, sacOutlet, altar, bear],
             hand: [manaBargain, taxSphere, pitchBolt, bear],
         },
         {
             player: BOB,
-            cards: [plains, island, forest, confluence, taxSphere, tollBooth, sacOutlet, bear, manaBargain, medallion, bloodIdol, pitchBolt, bear, drake, bolt],
-            battlefield: [plains, island, forest, confluence, taxSphere, tollBooth, sacOutlet, bear],
+            cards: [plains, island, forest, confluence, taxSphere, tollBooth, sacOutlet, altar, bear, manaBargain, medallion, bloodIdol, pitchBolt, bear, drake, bolt],
+            battlefield: [plains, island, forest, confluence, taxSphere, tollBooth, sacOutlet, altar, bear],
             hand: [manaBargain, medallion, bloodIdol, pitchBolt, bear],
         },
     ] as const;

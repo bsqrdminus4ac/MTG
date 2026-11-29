@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 import { App, ProgressState } from "./App";
 import { DecisionPanel } from "./components/DecisionPanel";
 import { CostDisplay, ObjectCard } from "./components/ObjectCard";
+import { RecentEvents } from "./components/RecentEvents";
 import { StackPanel } from "./components/StackPanel";
 import { ALICE, BOB, newDemoGame } from "./demo";
 import { useGame } from "./useGame";
@@ -70,6 +71,33 @@ describe("in-progress state panels", () => {
             expect(json).toContain('"rollback": "[...]"');
             expect(json).not.toContain("omit this");
         });
+    });
+});
+
+describe("recent events panel", () => {
+    test("shows only events logged after the most recent decision", () => {
+        render(
+            <RecentEvents
+                log={[
+                    { n: 1, kind: "event", text: "Earlier event" },
+                    { n: 2, kind: "answer", text: "Alice: First answer" },
+                    { n: 3, kind: "event", text: "First decision event" },
+                    { n: 4, kind: "answer", text: "Bob: Second answer" },
+                    { n: 5, kind: "event", text: "Latest decision event" },
+                ]}
+            />,
+        );
+
+        const panel = screen.getByRole("region", { name: "Events since last decision" });
+        expect(within(panel).getByText("Latest decision event")).toBeTruthy();
+        expect(within(panel).queryByText("First decision event")).toBeNull();
+        expect(within(panel).queryByText("Earlier event")).toBeNull();
+    });
+
+    test("hides when there are no new events", () => {
+        render(<RecentEvents log={[{ n: 1, kind: "event", text: "New game description" }]} />);
+
+        expect(screen.queryByRole("region", { name: "Events since last decision" })).toBeNull();
     });
 });
 

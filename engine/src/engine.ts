@@ -12,7 +12,7 @@ import {
     cancelAttacks,
     cancelBlocks,
 } from "./flow/combat";
-import { handleManaAbilityDecision } from "./flow/manaAbilities";
+import { applyManaCostChoiceDecision, cancelManaAbility, handleManaAbilityDecision } from "./flow/manaAbilities";
 import { passPriority, playLand } from "./flow/priority";
 import { handleResolutionDecision } from "./flow/resolution";
 import { applyTriggerOrderingDecision, applyTriggerTargetingDecision } from "./flow/triggers";
@@ -101,10 +101,7 @@ function resume(state: GameState, then: Continuation, player: PlayerId, answer: 
         }
         case "cancelAbility": {
             if (answer.kind !== "cancel") return fail("Expected a cancel answer");
-            if (state.casting) {
-                return cancelCast(state);
-            }
-            return fail("Cancelling non-casting decisions is not yet supported");
+            return cancelCast(state);
         }
         case "selectAbilityTargets": {
             if (answer.kind !== "choose") return fail("Expected a selection");
@@ -154,6 +151,12 @@ function resume(state: GameState, then: Continuation, player: PlayerId, answer: 
         case "selectCostChoices":
             if (answer.kind !== "choose") return fail("expected a selection");
             return applyCostChoiceDecision(state, then.bindAs, answer.chosen);
+        case "selectManaCostChoices":
+            if (answer.kind !== "choose") return fail("expected a selection");
+            return applyManaCostChoiceDecision(state, then.bindAs, answer.chosen);
+        case "cancelManaAbility":
+            if (answer.kind !== "cancel") return fail("Expected a cancel answer");
+            return cancelManaAbility(state);
         default:
             return assertNever(then); // narrows to never once every continuation kind has a case
     }

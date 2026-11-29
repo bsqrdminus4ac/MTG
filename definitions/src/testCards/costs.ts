@@ -1,5 +1,5 @@
 import { anyTarget, YOU, type CardDefinition } from "@mtg/engine";
-import { affectsAllPlayers, affectsYou, allCreatures, costsLess, costsMore, drawCards } from "../builders/abilities";
+import { affectsAllPlayers, affectsYou, allCreatures, costsLess, costsMore, creaturesYouControl, drawCards } from "../builders/abilities";
 import { creature, instant, noncreatureArtifact } from "../builders/defineCard";
 
 export const taxSphere = noncreatureArtifact({
@@ -127,4 +127,21 @@ export const pitchBolt = instant({
     ],
 });
 
-export const COSTS_TEST_CARDS: readonly CardDefinition[] = [taxSphere, medallion, manaBargain, tollBooth, bloodIdol, sacOutlet, pitchBolt];
+export const altar = noncreatureArtifact({
+    name: "Altar Stub",
+    cost: "1",
+    abilities: [
+        {
+            kind: "activated",
+            activateableZones: ["battlefield"],
+            cost: [{ kind: "sacrifice", what: creaturesYouControl(), amount: 1 }],
+            effects: [{ kind: "addMana", mana: { kind: "mana", type: "C" }, amount: 2 }],
+            targets: [],
+            timingRestriction: "instantSpeed",
+            isManaAbility: true,
+            text: "Sacrifice a creature: Add CC",
+        },
+    ],
+});
+
+export const COSTS_TEST_CARDS: readonly CardDefinition[] = [taxSphere, medallion, manaBargain, tollBooth, bloodIdol, sacOutlet, pitchBolt, altar];

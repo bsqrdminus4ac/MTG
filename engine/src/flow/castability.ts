@@ -39,7 +39,7 @@ export function checkCastable(state: GameState, player: PlayerId, card: ObjectId
     const scope: EvalScope = { controller: player, source: card, bindings: minTargetBindings };
     const cost = calculateFinalCost(state, scope, spell);
     if (!cost.ok) return cost;
-    if (!cost.value.mana || !couldPayFinalCost(state, scope, "spell", cost.value, [])) return badResult("You can't pay for that");
+    if (!cost.value.mana || !couldPayFinalCost(state, scope, cost.value, [], new Set([card]))) return badResult("You can't pay for that");
     return goodResult(null);
 }
 
@@ -57,36 +57,42 @@ export function checkActivatable(state: GameState, player: PlayerId, source: Obj
     const scope: EvalScope = { controller: player, source, bindings: minTargetBindings };
     const cost = calculateFinalCost(state, scope, abilityInfo.value.ability);
     if (!cost.ok) return cost;
-    if (cost.value.mana && !couldPayFinalCost(state, scope, "activated", cost.value, [])) return badResult("You can't pay for that");
+    if (cost.value.mana && !couldPayFinalCost(state, scope, cost.value, [])) return badResult("You can't pay for that");
     return goodResult(null);
 }
 
 export type Pool = "sacrifice" | "discard";
 export type Demand = { component: number; candidates: ReadonlySet<ObjectId>; count: number };
 
-export function couldPayFinalCost(state: GameState, scope: EvalScope, abilityKind: "spell" | "activated", cost: TotalCost, choicesSoFar: readonly (readonly ObjectId[])[]): boolean {
+export function getReservedObjects(state: GameState): ReadonlySet<ObjectId> {
+    return state.casting ? new Set(state.casting.costChoices.flat()) : new Set();
+}
+
+export function couldPayFinalCost(state: GameState, scope: EvalScope, cost: TotalCost, choicesSoFar: readonly (readonly ObjectId[])[], reserved: ReadonlySet<ObjectId> = new Set()): boolean {
+    if (cost.mana && !couldHaveManaToPayCost(state, scope.controller, cost.mana, {}, reserved)) return false;
+    return couldPayFinalNonManaCost(state, scope, cost.components, choicesSoFar, reserved);
+}
+
+export function couldPayFinalNonManaCost(state: GameState, scope: EvalScope, cost: ResolvedCost, choicesSoFar: readonly (readonly ObjectId[])[], reserved: ReadonlySet<ObjectId>): boolean {
     const obj = state.objects[scope.source];
 
     // Life check
-    const totalLifeCost = cost.components.reduce((total, c) => (c.kind === "payLife" ? total + c.amount : total), 0);
+    const totalLifeCost = cost.reduce((total, c) => (c.kind === "payLife" ? total + c.amount : total), 0);
     if (totalLifeCost > 0 && (state.players[scope.controller]?.life ?? 0) < totalLifeCost) return false;
 
     //Tap self
-    const tapSelfCosts = cost.components.filter((c) => c.kind === "tapSelf");
+    const tapSelfCosts = cost.filter((c) => c.kind === "tapSelf");
     if (tapSelfCosts.length > 1 || (tapSelfCosts.length === 1 && (!obj || obj.zone !== "battlefield" || obj.tapped))) return false;
 
     //Sacrifice self
-    const sacrificeSelfCosts = cost.components.filter((c) => c.kind === "sacrificeSelf");
-    if (sacrificeSelfCosts.length > 1 || (sacrificeSelfCosts.length === 1 && (!obj || obj.zone !== "battlefield"))) return false;
-
-    // Mana
-    if (cost.mana && !couldHaveManaToPayCost(state, scope.controller, cost.mana, {})) return false;
+    const sacrificeSelfCosts = cost.filter((c) => c.kind === "sacrificeSelf");
+    if (sacrificeSelfCosts.length > 1 || (sacrificeSelfCosts.length === 1 && (!obj || obj.zone !== "battlefield" || reserved.has(scope.source)))) return false;
 
     // Sacrifice
-    if (!demandsSatisfiable(buildDemands(state, scope, "sacrifice", cost.components, choicesSoFar))) return false;
+    if (!demandsSatisfiable(buildDemands(state, scope, "sacrifice", cost, choicesSoFar, reserved))) return false;
 
     // Discard
-    if (!demandsSatisfiable(buildDemands(state, scope, "discard", cost.components, choicesSoFar, abilityKind === "spell"))) return false;
+    if (!demandsSatisfiable(buildDemands(state, scope, "discard", cost, choicesSoFar, reserved))) return false;
 
     return true;
 }
@@ -97,15 +103,15 @@ export function buildDemands(
     pool: Pool,
     components: ResolvedCost,
     choices: readonly (readonly ObjectId[])[], // casting.costChoices, indexed by component
-    excludeSource?: boolean,
+    reserved: ReadonlySet<ObjectId>,
 ): Demand[] {
-    const taken = new Set(choices.flat()); // already committed to some component
+    const taken = new Set([...choices.flat(), ...reserved]); // already committed to some component - only valid while every choice-based cost is consuming
     const demands: Demand[] = [];
     components.forEach((c, i) => {
         if (pool === "discard" && c.kind === "discard") {
             const remaining = c.amount - (choices[i]?.length ?? 0);
             if (remaining <= 0) return;
-            const candidates = getLegalDiscardChoices(state, scope, excludeSource || false, c.what).filter((id) => !taken.has(id));
+            const candidates = getLegalDiscardChoices(state, scope, c.what).filter((id) => !taken.has(id));
             demands.push({ component: i, candidates: new Set(candidates), count: remaining });
         } else if (pool === "sacrifice") {
             if (c.kind === "sacrificeSelf") {

@@ -240,6 +240,11 @@ const sacrificeCostSpell = spell("casting-sacrifice-cancel", "Sacrifice Cancel",
     { kind: "sacrifice", amount: 1, what: { kind: "hasType", type: "Creature" } },
 ]);
 
+const sacrificeCreatureManaSpell = spell("casting-sacrifice-creature-mana", "Sacrifice for Mana", [
+    { kind: "mana", cost: { generic: 1, pips: [] } },
+    { kind: "sacrifice", amount: 1, what: { kind: "hasType", type: "Creature" } },
+]);
+
 const manaChest: CardDefinition = {
     ...artifact,
     id: cardDefId("casting-mana-chest"),
@@ -267,6 +272,61 @@ const manaRock: CardDefinition = {
         {
             kind: "activated",
             cost: [{ kind: "tapSelf" }],
+            isManaAbility: true,
+            targets: [],
+            effects: [{ kind: "addMana", mana: { kind: "mana", type: "G" }, amount: 1 }],
+            activateableZones: ["battlefield"],
+            timingRestriction: "instantSpeed",
+            text: "",
+        },
+    ],
+};
+
+const tapManaCreature: CardDefinition = {
+    ...creature,
+    id: cardDefId("casting-tap-mana-creature"),
+    name: "Tap Mana Creature",
+    abilities: [
+        { kind: "keyword", keyword: "haste" },
+        {
+            kind: "activated",
+            cost: [{ kind: "tapSelf" }],
+            isManaAbility: true,
+            targets: [],
+            effects: [{ kind: "addMana", mana: { kind: "mana", type: "G" }, amount: 1 }],
+            activateableZones: ["battlefield"],
+            timingRestriction: "instantSpeed",
+            text: "",
+        },
+    ],
+};
+
+const sacrificeSelfManaCreature: CardDefinition = {
+    ...creature,
+    id: cardDefId("casting-sacrifice-self-mana-creature"),
+    name: "Sacrifice Self Mana Creature",
+    abilities: [
+        {
+            kind: "activated",
+            cost: [{ kind: "sacrificeSelf" }],
+            isManaAbility: true,
+            targets: [],
+            effects: [{ kind: "addMana", mana: { kind: "mana", type: "G" }, amount: 1 }],
+            activateableZones: ["battlefield"],
+            timingRestriction: "instantSpeed",
+            text: "",
+        },
+    ],
+};
+
+const sacrificeChoiceManaSource: CardDefinition = {
+    ...artifact,
+    id: cardDefId("casting-sacrifice-choice-mana-source"),
+    name: "Sacrifice Choice Mana Source",
+    abilities: [
+        {
+            kind: "activated",
+            cost: [{ kind: "sacrifice", amount: 1, what: { kind: "hasType", type: "Creature" } }],
             isManaAbility: true,
             targets: [],
             effects: [{ kind: "addMana", mana: { kind: "mana", type: "G" }, amount: 1 }],
@@ -634,6 +694,65 @@ describe("casting flows", () => {
         const offeredIds = selected.state.pending.options.flatMap((option) => (option.value.kind === "ability" ? [option.value.id] : []));
         expect(offeredIds).toContain(rock.newId);
         expect(offeredIds).not.toContain(chest.newId);
+    });
+
+    test("allows a chosen creature's tap-only mana ability and then sacrifices it to pay for the spell", () => {
+        let state = createTestGame([tapManaCreature, sacrificeCreatureManaSpell]);
+        const creature = moveDefinition(state, alice, tapManaCreature, "battlefield");
+        state = creature.state;
+        const card = moveDefinition(state, alice, sacrificeCreatureManaSpell, "hand");
+        const started = applyAction(card.state, { type: "castSpell", player: alice, card: card.newId });
+        if (!started.ok || started.state.pending?.kind !== "choose") throw new Error("Expected sacrifice choice");
+        const selected = answerChoose(started.state, [chooseObject(started.state, creature.newId)]);
+        if (!selected.ok || selected.state.pending?.kind !== "choose") throw new Error("Expected mana-source selection");
+
+        const manaAbility = selected.state.pending.options.find(
+            (option) => option.value.kind === "ability" && option.value.id === creature.newId,
+        );
+        if (!manaAbility) throw new Error("Expected the chosen creature's tap-only mana ability");
+
+        const activated = answerChoose(selected.state, [manaAbility]);
+        if (!activated.ok || activated.state.pending?.kind !== "yesNo") throw new Error("Expected final mana confirmation");
+        expect(activated.state.objects[creature.newId]?.tapped).toBe(true);
+        expect(activated.state.objects[creature.newId]?.zone).toBe("battlefield");
+
+        const committed = answerYesNo(activated.state, true);
+        if (!committed.ok) throw new Error(committed.error);
+        expect(committed.events).toContainEqual(expect.objectContaining({ type: "permanentSacrificed", object: creature.newId }));
+    });
+
+    test("does not offer a chosen creature's sacrificeSelf mana ability", () => {
+        let state = createTestGame([sacrificeSelfManaCreature, manaRock, sacrificeCreatureManaSpell]);
+        const creature = moveDefinition(state, alice, sacrificeSelfManaCreature, "battlefield");
+        state = creature.state;
+        const rock = moveDefinition(state, alice, manaRock, "battlefield");
+        const card = moveDefinition(rock.state, alice, sacrificeCreatureManaSpell, "hand");
+        const started = applyAction(card.state, { type: "castSpell", player: alice, card: card.newId });
+        if (!started.ok || started.state.pending?.kind !== "choose") throw new Error("Expected sacrifice choice");
+        const selected = answerChoose(started.state, [chooseObject(started.state, creature.newId)]);
+        if (!selected.ok || selected.state.pending?.kind !== "choose") throw new Error("Expected mana-source selection");
+
+        const offeredIds = selected.state.pending.options.flatMap((option) => (option.value.kind === "ability" ? [option.value.id] : []));
+        expect(offeredIds).toContain(rock.newId);
+        expect(offeredIds).not.toContain(creature.newId);
+    });
+
+    test("does not offer a mana ability whose only sacrifice choice is already reserved", () => {
+        let state = createTestGame([creature, sacrificeChoiceManaSource, manaRock, sacrificeCreatureManaSpell]);
+        const victim = moveDefinition(state, alice, creature, "battlefield");
+        state = victim.state;
+        const source = moveDefinition(state, alice, sacrificeChoiceManaSource, "battlefield");
+        state = source.state;
+        const rock = moveDefinition(state, alice, manaRock, "battlefield");
+        const card = moveDefinition(rock.state, alice, sacrificeCreatureManaSpell, "hand");
+        const started = applyAction(card.state, { type: "castSpell", player: alice, card: card.newId });
+        if (!started.ok || started.state.pending?.kind !== "choose") throw new Error("Expected sacrifice choice");
+        const selected = answerChoose(started.state, [chooseObject(started.state, victim.newId)]);
+        if (!selected.ok || selected.state.pending?.kind !== "choose") throw new Error("Expected mana-source selection");
+
+        const offeredIds = selected.state.pending.options.flatMap((option) => (option.value.kind === "ability" ? [option.value.id] : []));
+        expect(offeredIds).toContain(rock.newId);
+        expect(offeredIds).not.toContain(source.newId);
     });
 
     test("fails with a readable error if a chosen sacrifice leaves before payment", () => {

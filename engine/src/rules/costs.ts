@@ -79,7 +79,7 @@ export function getLegalSacrificeChoices(state: GameState, scope: EvalScope, fil
     return legalChoices;
 }
 
-export function getLegalDiscardChoices(state: GameState, scope: EvalScope, excludeSource: boolean, filter?: ObjectPredicate | undefined): readonly ObjectId[] {
+export function getLegalDiscardChoices(state: GameState, scope: EvalScope, filter?: ObjectPredicate | undefined): readonly ObjectId[] {
     const p = state.players[scope.controller];
     if (!p) return [];
     const legalChoices: ObjectId[] = [];
@@ -87,7 +87,6 @@ export function getLegalDiscardChoices(state: GameState, scope: EvalScope, exclu
     for (const objId of p.hand) {
         const snapshot = snapshotObject(state, objId);
         if (!snapshot) continue;
-        if (excludeSource && objId === scope.source) continue;
         if (!filter || isTrue(evalObjectPredicate(scope, snapshot, filter))) legalChoices.push(objId);
     }
     return legalChoices;

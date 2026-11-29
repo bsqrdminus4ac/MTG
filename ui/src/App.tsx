@@ -3,6 +3,7 @@ import { PHASE_OF, STEPS, type GameState } from "@mtg/engine";
 import { DecisionPanel } from "./components/DecisionPanel";
 import { EventLog } from "./components/EventLog";
 import { PlayerPanel } from "./components/PlayerPanel";
+import { RecentEvents } from "./components/RecentEvents";
 import { StackPanel } from "./components/StackPanel";
 import { findProblems } from "./describe";
 import { useGame, type GameType } from "./useGame";
@@ -144,6 +145,7 @@ export function App() {
           {state.casting !== null && <ProgressState title="Casting" value={state.casting} />}
           {state.combat !== null && <ProgressState title="Combat" value={state.combat} />}
           {state.resolving !== null && <ProgressState title="Resolving" value={state.resolving} />}
+          <RecentEvents log={game.log} />
           <RawState state={state} />
         </aside>
       </main>

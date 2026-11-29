@@ -300,9 +300,9 @@ describe("getLegalDiscardChoices", () => {
 
         const scope = { source: handCreature.newId, controller: alice, bindings: {} };
 
-        expect(getLegalDiscardChoices(state, scope, false, { kind: "hasType", type: "Instant" })).toEqual([handInstant.newId]);
-        expect(getLegalDiscardChoices(state, scope, false)).toEqual([handCreature.newId, handInstant.newId]);
-        expect(getLegalDiscardChoices(state, scope, false)).not.toContain(opposingInstant.newId);
-        expect(getLegalDiscardChoices(state, scope, false)).not.toContain(battlefieldInstant.newId);
+        expect(getLegalDiscardChoices(state, scope, { kind: "hasType", type: "Instant" })).toEqual([handInstant.newId]);
+        expect(getLegalDiscardChoices(state, scope)).toEqual([handCreature.newId, handInstant.newId]);
+        expect(getLegalDiscardChoices(state, scope)).not.toContain(opposingInstant.newId);
+        expect(getLegalDiscardChoices(state, scope)).not.toContain(battlefieldInstant.newId);
     });
 });

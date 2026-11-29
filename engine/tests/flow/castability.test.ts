@@ -154,6 +154,27 @@ const discardCardAbility: AbilityOfKind<"activated"> = {
     text: "",
 };
 
+const discardManaAbilitySource: CardDefinition = {
+    ...creature,
+    id: cardDefId("castability-discard-mana-source"),
+    name: "Discard Mana Source",
+    types: ["Artifact"],
+    power: null,
+    toughness: null,
+    abilities: [
+        {
+            kind: "activated",
+            cost: [{ kind: "discard", amount: 1 }],
+            isManaAbility: true,
+            targets: [],
+            effects: [{ kind: "addMana", mana: { kind: "mana", type: "G" }, amount: 1 }],
+            activateableZones: ["battlefield"],
+            timingRestriction: "instantSpeed",
+            text: "",
+        },
+    ],
+};
+
 const discardAnotherCardAbility: AbilityOfKind<"activated"> = {
     ...discardCardAbility,
     cost: [
@@ -600,11 +621,60 @@ describe("castability and activatability options", () => {
         expect(offersCast(atPrecombatMain(inHand.state), inHand.newId)).toBe(false);
     });
 
+    test("offers a discard-cost spell when another card is available and only offers that card", () => {
+        let state = game([discardSelfSpell, instant], [discardSelfSpell, instant]);
+        const spell = moveDefinition(state, alice, discardSelfSpell, "hand");
+        state = spell.state;
+        const otherCard = moveDefinition(state, alice, instant, "hand");
+        state = atPrecombatMain(otherCard.state);
+
+        expect(offersCast(state, spell.newId)).toBe(true);
+
+        const started = applyAction(state, { type: "castSpell", player: alice, card: spell.newId });
+        if (!started.ok || started.state.pending?.kind !== "choose") throw new Error("Expected a discard decision");
+        expect(started.state.pending.options.map((option) => option.value)).toEqual([{ kind: "object", id: otherCard.newId }]);
+    });
+
+    test("does not offer a spell when its only card could pay a mana source's discard cost", () => {
+        let state = game([discardManaAbilitySource, unaffordableSpell], [discardManaAbilitySource, unaffordableSpell]);
+        const manaSource = moveDefinition(state, alice, discardManaAbilitySource, "battlefield");
+        state = manaSource.state;
+        const spell = moveDefinition(state, alice, unaffordableSpell, "hand");
+
+        expect(offersCast(atPrecombatMain(spell.state), spell.newId)).toBe(false);
+    });
+
     test("offers a discard-card ability in hand when the source can discard itself", () => {
         const sourceDefinition: CardDefinition = { ...instant, abilities: [discardCardAbility] };
         const inHand = moveDefinition(game([sourceDefinition], [sourceDefinition]), alice, sourceDefinition, "hand");
+        const state = atPrecombatMain(inHand.state);
 
-        expect(offersActivation(atPrecombatMain(inHand.state), inHand.newId, { kind: "printed", index: 0 })).toBe(true);
+        expect(offersActivation(state, inHand.newId, { kind: "printed", index: 0 })).toBe(true);
+
+        const started = applyAction(state, {
+            type: "activateAbility",
+            player: alice,
+            source: inHand.newId,
+            abilityRef: { kind: "printed", index: 0 },
+        });
+        if (!started.ok || started.state.pending?.kind !== "choose") throw new Error("Expected a discard decision");
+        expect(started.state.pending.options.map((option) => option.value)).toEqual([{ kind: "object", id: inHand.newId }]);
+
+        const selected = submitAnswer(started.state, {
+            player: alice,
+            decision: started.state.pending.id,
+            answer: { kind: "choose", selected: [started.state.pending.options[0]!.id] },
+        });
+        if (!selected.ok || selected.state.pending?.kind !== "yesNo") throw new Error("Expected activation confirmation");
+
+        const activated = submitAnswer(selected.state, {
+            player: alice,
+            decision: selected.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+        if (!activated.ok) throw new Error(activated.error);
+        expect(activated.events).toContainEqual(expect.objectContaining({ type: "cardDiscarded", card: inHand.newId }));
+        expect(activated.state.stack.at(-1)).toMatchObject({ kind: "ability", source: inHand.newId });
     });
 
     test("does not offer a discard-another-card ability in hand when the source is the only card", () => {

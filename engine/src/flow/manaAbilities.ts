@@ -2,87 +2,139 @@ import { fail, ok, type ApplyResult } from "../core/result";
 import { withEntry } from "../core/util";
 import type { AbilityRef, ActivatableAbilityInfo } from "../model/abilities";
 import { snapshotObject } from "../model/characteristics";
-import { costHasChoice } from "../model/costs";
-import type { Decision, ResolvedAnswer } from "../model/decisions";
+import type { Choice, Decision, ResolvedAnswer } from "../model/decisions";
 import { abilityText, type EffectContext } from "../model/effects";
 import type { GameEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { refKey } from "../model/layers";
-import { canPayMana, type ManaCost, type ManaPool } from "../model/mana";
+import { canPayMana, MANA_TYPES, manaValue, type ManaCost, type ManaPool } from "../model/mana";
 import type { Binding, EvalScope, Frame, GameState, ManaResolutionInProgress } from "../model/state";
 import { findActivatableAbility, getAllActivatableAbilities } from "../rules/abilityQueries";
 import { calculateFinalCost, payCosts } from "../rules/costs";
+import { couldPayFinalNonManaCost, getReservedObjects } from "./castability";
 import { payManaOptions } from "./casting";
+import { buildCostDecision, validateCostChoices } from "./costChoices";
 import { ask, runFrames, stepFromApply, type StepResult } from "./effects";
 import { grantPriority } from "./priority";
 
-export function getAllManaSources(state: GameState, player: PlayerId, excludeSource?: ObjectId): ActivatableAbilityInfo[] {
-    return getAllActivatableAbilities(state, player, excludeSource).filter(({ ability }) => ability.isManaAbility && ability.effects.some((effect) => effect.kind === "addMana"));
+export function getAllManaSources(state: GameState, player: PlayerId, reserved: ReadonlySet<ObjectId> = new Set()): ActivatableAbilityInfo[] {
+    return getAllActivatableAbilities(state, player).filter(({ ability, source }) => !reserved.has(source) && ability.isManaAbility && ability.effects.some((effect) => effect.kind === "addMana"));
 }
 
-function hashManaSearchState(pool: ManaPool, abilities: ActivatableAbilityInfo[]) {
-    let hash = Object.values(pool).join("|");
-    hash = hash + "^" + abilities.map((a) => refKey(a.source, a.ref)).join("|");
-    return hash;
+function hashManaSearchState(state: GameState, player: PlayerId, cost: ManaCost, pool: ManaPool, abilities: ActivatableAbilityInfo[], reserved: ReadonlySet<ObjectId>) {
+    const playerState = state.players[player];
+    return JSON.stringify({
+        cost,
+        pool: Object.fromEntries(MANA_TYPES.map((type) => [type, Math.min(pool[type], manaValue(cost))])),
+        abilities: abilities.map((a) => refKey(a.source, a.ref)),
+        reserved: [...reserved].sort(),
+        life: playerState?.life,
+        battlefield: state.battlefield.map((id) => snapshotObject(state, id)),
+        hand: playerState?.hand.map((id) => snapshotObject(state, id)),
+    });
 }
 
-export function couldHaveManaToPayCost(state: GameState, player: PlayerId, cost: ManaCost, searchedStates: { [searchState: string]: boolean }, excludeSource?: ObjectId): boolean {
-    const currentPool = state.players[player]?.manaPool;
-    if (!currentPool) return false;
-    const availableManaAbilities = getAllManaSources(state, player, excludeSource);
-    const currentSearchState = hashManaSearchState(currentPool, availableManaAbilities);
+export function couldHaveManaToPayCost(
+    state: GameState,
+    player: PlayerId,
+    cost: ManaCost,
+    searchedStates: { [searchState: string]: boolean },
+    reserved: ReadonlySet<ObjectId> = new Set(),
+    inProgress: Set<string> = new Set(),
+): boolean {
+    const playerState = state.players[player];
+    if (!playerState) return false;
+    const currentPool = playerState.manaPool;
+    const availableManaAbilities = getAllManaSources(state, player, reserved);
+    const currentSearchState = hashManaSearchState(state, player, cost, currentPool, availableManaAbilities, reserved);
     if (currentSearchState in searchedStates) return searchedStates[currentSearchState]!;
-    if (canPayMana(currentPool, cost)) {
-        searchedStates[currentSearchState] = true;
-        return true;
-    }
-    if (availableManaAbilities.length === 0) {
-        searchedStates[currentSearchState] = false;
-        return false;
-    }
+    if (inProgress.has(currentSearchState)) return false;
 
-    let couldHaveMana = false;
-    for (const ability of availableManaAbilities) {
-        const stateToCheck = activateManaAbility(state, player, ability.source, ability.ref);
-        if (canFinishManaAbility(stateToCheck, player, cost, searchedStates, excludeSource)) {
-            couldHaveMana = true;
-            break;
+    inProgress.add(currentSearchState);
+    try {
+        let couldHaveMana = canPayMana(currentPool, cost);
+        if (!couldHaveMana) {
+            for (const ability of availableManaAbilities) {
+                const stateToCheck = activateManaAbility(state, player, ability.source, ability.ref, reserved);
+                if (canFinishManaAbility(stateToCheck, player, cost, searchedStates, reserved, inProgress)) {
+                    couldHaveMana = true;
+                    break;
+                }
+            }
         }
+        searchedStates[currentSearchState] = couldHaveMana;
+        return couldHaveMana;
+    } finally {
+        inProgress.delete(currentSearchState);
     }
-    searchedStates[currentSearchState] = couldHaveMana;
-    return couldHaveMana;
 }
 
-function canFinishManaAbility(result: StepResult, player: PlayerId, cost: ManaCost, searchedStates: { [searchState: string]: boolean }, excludeSource?: ObjectId): boolean {
+function canFinishManaAbility(
+    result: StepResult,
+    player: PlayerId,
+    cost: ManaCost,
+    searchedStates: { [searchState: string]: boolean },
+    reserved: ReadonlySet<ObjectId>,
+    inProgress: Set<string>,
+): boolean {
     if (!result.ok) return false;
 
     if (!result.waiting) {
-        return couldHaveManaToPayCost(result.state, player, cost, searchedStates, excludeSource);
+        return couldHaveManaToPayCost(result.state, player, cost, searchedStates, reserved, inProgress);
     }
 
     const decision = result.state.pending;
-    if (!decision || decision.kind !== "choose" || decision.then.kind !== "resolveManaEffect") return false;
-    const bindAs = decision.then.bindAs;
+    if (!decision || decision.kind !== "choose") return false;
 
-    return answersFor(decision).some((answer) => canFinishManaAbility(handleManaAbilityDecision(result.state, bindAs, answer), player, cost, searchedStates, excludeSource));
-}
-
-function answersFor(decision: Decision): ResolvedAnswer[] {
-    if (decision.kind === "choose") {
-        return decision.options.map((option) => ({ kind: "choose", chosen: [option] }));
-    } else if (decision.kind === "yesNo") {
-        return [
-            { kind: "yesNo", value: true },
-            { kind: "yesNo", value: false },
-        ];
+    if (decision.then.kind === "resolveManaEffect") {
+        for (const answer of answersFor(decision)) {
+            if (canFinishManaAbility(handleManaAbilityDecision(result.state, decision.then.bindAs, answer), player, cost, searchedStates, reserved, inProgress)) {
+                return true;
+            }
+        }
+    } else if (decision.then.kind === "selectManaCostChoices") {
+        for (const answer of answersFor(decision)) {
+            if (answer.kind !== "choose") continue;
+            if (canFinishManaAbility(applyManaCostChoiceDecision(result.state, decision.then.bindAs, answer.chosen), player, cost, searchedStates, reserved, inProgress)) {
+                return true;
+            }
+        }
     }
-    return [];
+    return false;
 }
 
-export function activateManaAbility(state: GameState, player: PlayerId, source: ObjectId, abilityRef: AbilityRef): StepResult {
+function* answersFor(decision: Decision): Generator<ResolvedAnswer> {
+    if (decision.kind === "choose") {
+        const options = decision.options;
+        function* combinations(size: number, start = 0, selected: Choice[] = []): Generator<readonly Choice[]> {
+            if (selected.length === size) {
+                yield [...selected];
+                return;
+            }
+
+            const remaining = size - selected.length;
+            for (let i = start; i <= options.length - remaining; i++) {
+                const option = options[i];
+                if (!option) continue;
+                selected.push(option);
+                yield* combinations(size, i + 1, selected);
+                selected.pop();
+            }
+        }
+
+        for (let size = decision.min; size <= decision.max; size++) {
+            for (const chosen of combinations(size)) yield { kind: "choose", chosen };
+        }
+    } else if (decision.kind === "yesNo") {
+        yield { kind: "yesNo", value: true };
+        yield { kind: "yesNo", value: false };
+    }
+}
+
+export function activateManaAbility(state: GameState, player: PlayerId, source: ObjectId, abilityRef: AbilityRef, reserved: ReadonlySet<ObjectId> = getReservedObjects(state)): StepResult {
     const found = findActivatableAbility(state, player, source, abilityRef);
     if (!found.ok) return fail(found.error);
-    const { chars, ability } = found.value;
+    const { ability } = found.value;
     if (!ability.isManaAbility) return fail("That isn't a mana ability");
     if (ability.targets.length > 0) return fail("Mana abilities can't have targets");
 
@@ -93,27 +145,114 @@ export function activateManaAbility(state: GameState, player: PlayerId, source: 
     // Mana abilities don't use the stack (CR 605). We just resolve it immediately.
     const finalCost = calculateFinalCost(state, scope, ability);
     if (!finalCost.ok) return fail(finalCost.error);
-    if (finalCost.value.components.some((c) => costHasChoice(c.kind))) return fail("Mana abilities can't currently pay costs that require choices");
-    const payResult = payCosts(state, player, sourceSnapshot, ability, finalCost.value, []);
-    if (!payResult.ok) return fail(payResult.error);
-
+    if (!couldPayFinalNonManaCost(state, scope, finalCost.value.components, [], reserved)) return fail("Unable to pay the cost for this mana ability");
     const resolving: ManaResolutionInProgress = {
         player,
         source,
         sourceSnapshot,
         frames: [{ effects: ability.effects, pc: 0 }],
         bindings: {},
-        abilityDescription: abilityText(ability, chars.name),
-        events: payResult.events,
+        ability,
+        events: [],
+        cost: finalCost.value,
+        costChoices: [],
+        costChoicesSelected: [],
+        rollback: state,
     };
 
-    return runManaAbilityResolution({ ...payResult.state, resolvingMana: resolving });
+    const manaResult = makeManaCostChoices({ ...state, resolvingMana: resolving });
+    if (!manaResult.ok) return manaResult;
+    return {
+        ...manaResult,
+        events: [
+            { type: "abilityActivateStart", player, abilitySource: source, sourceName: sourceSnapshot.chars.name, description: abilityText(ability, sourceSnapshot.chars.name) },
+            ...manaResult.events,
+        ],
+    };
+}
+
+export function cancelManaAbility(state: GameState): ApplyResult {
+    if (!state.resolvingMana) return fail("No mana ability is resolving");
+    const event: GameEvent = {
+        type: "abilityActivateCancelled",
+        player: state.resolvingMana.player,
+        abilitySource: state.resolvingMana.sourceSnapshot.id,
+        description: abilityText(state.resolvingMana.ability, state.resolvingMana.sourceSnapshot.chars.name),
+        sourceName: state.resolvingMana.sourceSnapshot.chars.name,
+    };
+    return ok(state.resolvingMana.rollback, [event]);
+}
+
+export function makeManaCostChoices(state: GameState): StepResult {
+    let resolving = state.resolvingMana;
+    if (!resolving) return fail("No mana ability is resolving");
+    if (!resolving.cost) return fail("Mana ability cost has not been locked in yet (should never happen)");
+    if (resolving.cost.components.length === 0) {
+        // Move on to payment
+        return payManaAbilityCosts(state);
+    }
+
+    if (resolving.costChoicesSelected.length === 0) {
+        resolving.costChoicesSelected = new Array(resolving.cost.components.length).fill(false);
+    }
+    let nextState: GameState = { ...state, resolvingMana: resolving };
+    const nextChoiceIndex = resolving.costChoicesSelected.indexOf(false);
+    if (nextChoiceIndex === -1) {
+        // Move on to payment
+        return payManaAbilityCosts(nextState);
+    }
+
+    const decisionState = buildCostDecision(
+        nextState,
+        { controller: resolving.player, source: resolving.source, bindings: resolving.bindings },
+        `${resolving.sourceSnapshot.chars.name}'s mana ability`,
+        resolving.cost.components,
+        nextChoiceIndex,
+        resolving.costChoices,
+        getReservedObjects(state),
+        "selectManaCostChoices",
+        { kind: "cancelManaAbility" },
+    );
+    if (!decisionState.ok || decisionState.waiting) return decisionState;
+    else return applyManaCostChoiceDecision(decisionState.state, undefined, []);
+}
+
+export function applyManaCostChoiceDecision(state: GameState, bindAs: string | undefined, selection: readonly Choice[]): StepResult {
+    if (!state.resolvingMana) return fail("No mana ability is resolving");
+    if (!state.resolvingMana.cost) return fail("Mana ability cost has not been locked in yet");
+    if (state.resolvingMana.costChoicesSelected.length === 0) return fail("No cost choices need to be made for this mana ability");
+    const nextChoiceIndex = state.resolvingMana.costChoicesSelected.indexOf(false);
+    const newSelected = [...state.resolvingMana.costChoicesSelected.slice(0, nextChoiceIndex), true, ...state.resolvingMana.costChoicesSelected.slice(nextChoiceIndex + 1)];
+    const newChoices = selection.flatMap((s) => (s.value.kind === "object" ? s.value.id : []));
+    const newBindings =
+        bindAs && selection.length > 0
+            ? withEntry(
+                  state.resolvingMana.bindings,
+                  bindAs,
+                  selection.map((s) => s.value),
+              )
+            : state.resolvingMana.bindings;
+    const nextState: GameState = {
+        ...state,
+        resolvingMana: { ...state.resolvingMana, costChoices: [...state.resolvingMana.costChoices, newChoices], costChoicesSelected: newSelected, bindings: newBindings },
+    };
+    return makeManaCostChoices(nextState);
+}
+
+function payManaAbilityCosts(state: GameState): StepResult {
+    if (!state.resolvingMana) return fail("No mana ability is resolving");
+    if (!state.resolvingMana.cost) return fail("Mana ability cost has not been locked in yet");
+    const validationResult = validateCostChoices(state, state.resolvingMana.player, state.resolvingMana.cost, state.resolvingMana.costChoices);
+    if (!validationResult.ok) return fail("Mana ability cost validation failed: " + validationResult.error);
+    const payResult = payCosts(state, state.resolvingMana.player, state.resolvingMana.sourceSnapshot, state.resolvingMana.ability, state.resolvingMana.cost, state.resolvingMana.costChoices);
+    if (!payResult.ok) return payResult;
+    return runManaAbilityResolution({ ...payResult.state, resolvingMana: { ...payResult.state.resolvingMana!, events: [...payResult.state.resolvingMana!.events, ...payResult.events] } });
 }
 
 export function runManaAbilityResolution(state: GameState): StepResult {
     let currentState: GameState = { ...state, pending: null };
     let resolving = currentState.resolvingMana;
-    if (!resolving) return fail("No mana ability is resolving");
+    if (!resolving || !resolving.frames) return fail("No mana ability is resolving");
 
     const ctx: EffectContext = {
         controller: resolving.player,
@@ -138,7 +277,7 @@ export function runManaAbilityResolution(state: GameState): StepResult {
 
 export function handleManaAbilityDecision(state: GameState, bindAs: string, answer: ResolvedAnswer): StepResult {
     const resolving = state.resolvingMana;
-    if (!resolving) return fail("No mana ability is resolving");
+    if (!resolving || !resolving.frames) return fail("No mana ability is resolving");
     let binding: Binding;
     if (answer.kind === "choose") binding = answer.chosen.map((c) => c.value);
     else if (answer.kind === "yesNo") binding = answer.value;
@@ -156,7 +295,7 @@ export function finishManaAbilityResolution(state: GameState): ApplyResult {
         type: "abilityActivated",
         player: resolving.player,
         abilitySourceLki: resolving.sourceSnapshot,
-        description: resolving.abilityDescription,
+        description: abilityText(resolving.ability, resolving.sourceSnapshot.chars.name),
         targets: [],
     };
     let events = [...resolving.events, event];
@@ -165,7 +304,7 @@ export function finishManaAbilityResolution(state: GameState): ApplyResult {
     events.push(...next.events);
 
     if (next.state.casting) {
-        return payManaOptions({ ...next.state, resolvingMana: null, casting: { ...next.state.casting, events: [...next.state.casting.events, ...events] } }, []);
+        return payManaOptions({ ...next.state, resolvingMana: null, casting: { ...next.state.casting, events: [...next.state.casting.events, ...events] } });
     } else {
         return grantPriority({ ...next.state, resolvingMana: null, priority: { holder: resolving.player, consecutivePasses: 0 } }, events, resolving.player, 0);
     }
@@ -176,4 +315,4 @@ function resolveTriggeredManaAbilities(state: GameState): ApplyResult {
     return ok(state, []);
 }
 
-const getTopFrame = (state: GameState): Frame | undefined => state.resolvingMana?.frames[state.resolvingMana.frames.length - 1];
+const getTopFrame = (state: GameState): Frame | undefined => (state.resolvingMana?.frames ? state.resolvingMana.frames[state.resolvingMana.frames.length - 1] : undefined);

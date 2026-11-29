@@ -1,8 +1,7 @@
-import { badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
+import { fail, ok, type ApplyResult } from "../core/result";
 import { assertNever, withEntry } from "../core/util";
 import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
-import { costHasChoice } from "../model/costs";
-import { abilityChoice, chooseMany, chooseOne, objectChoice, yesNo, type Choice } from "../model/decisions";
+import { abilityChoice, chooseMany, chooseOne, yesNo, type Choice } from "../model/decisions";
 import { abilityText, type TargetSpec } from "../model/effects";
 import type { GameEvent } from "../model/events";
 import { type ObjectId, type PlayerId } from "../model/ids";
@@ -13,7 +12,8 @@ import { calculateFinalCost, getAbilityCost, payCosts } from "../rules/costs";
 import { openDecision } from "../rules/pending";
 import { getAbilityForSpell, pushStackEntry, type NewStackEntry } from "../rules/stack";
 import { buildTargetOptions, buildTargetPrompt, getLegalTargets } from "../rules/targeting";
-import { buildDemands, checkCastable, couldPayFinalCost, safePicks } from "./castability";
+import { checkCastable, couldPayFinalCost, couldPayFinalNonManaCost, getReservedObjects } from "./castability";
+import { buildCostDecision, validateCostChoices } from "./costChoices";
 import { activateManaAbility, getAllManaSources } from "./manaAbilities";
 import { grantPriority } from "./priority";
 
@@ -52,16 +52,18 @@ export function beginSpellCast(state: GameState, player: PlayerId, card: ObjectI
             events: moveResult.events,
         },
     };
-    return continueCasting(castingState, [{ type: "spellCastStart", player, card: moveResult.newId, cardName: spellInfo.name }]);
+    const castResult = continueCasting(castingState);
+    if (!castResult.ok) return castResult;
+    return ok(castResult.state, [{ type: "spellCastStart", player, card: moveResult.newId, cardName: spellInfo.name }, ...castResult.events]);
 }
 
-export function continueCasting(state: GameState, events: readonly GameEvent[]): ApplyResult {
+export function continueCasting(state: GameState): ApplyResult {
     if (!state.casting) return fail("No cast in progress");
     if (state.casting.targetSpecsSelected.length === 0) {
         // No targets, skip to optional cost selection step
-        return chooseOptionalCosts(state, events);
+        return chooseOptionalCosts(state);
     } else {
-        return selectTargetOptions(state, events);
+        return selectTargetOptions(state);
     }
 }
 
@@ -69,7 +71,7 @@ export function continueCasting(state: GameState, events: readonly GameEvent[]):
 
 //#region Select Targets
 
-export function selectTargetOptions(state: GameState, events: readonly GameEvent[]): ApplyResult {
+export function selectTargetOptions(state: GameState): ApplyResult {
     if (!state.casting) return fail("No casting in progress to cancel");
     if (state.casting.targetSpecsSelected.length === 0) return fail("Entered target selection with no target specification for the selected spell");
     const casting = state.casting;
@@ -78,7 +80,7 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
     const nextSpecIndex = casting.targetSpecsSelected.indexOf(false);
     if (nextSpecIndex === -1) {
         // Targets have all been selected, go to optional cost selection step
-        return chooseOptionalCosts(state, events);
+        return chooseOptionalCosts(state);
     }
 
     const nextSpec = casting.ability.targets[nextSpecIndex];
@@ -107,7 +109,7 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
         }),
     );
 
-    return ok(nextState, events);
+    return ok(nextState, []);
 }
 
 function maxAffordableCount(state: GameState, casting: CastingInProgress, specIndex: number, spec: TargetSpec, legalCount: number): number {
@@ -120,7 +122,7 @@ function maxAffordableCount(state: GameState, casting: CastingInProgress, specIn
         }
         const scope = { controller: casting.player, source: casting.card, bindings };
         const cost = calculateFinalCost(state, scope, casting.ability);
-        if (cost.ok && couldPayFinalCost({ ...state, casting: { ...casting, cost: cost.value } }, scope, casting.ability.kind, cost.value, [])) return n;
+        if (cost.ok && couldPayFinalCost({ ...state, casting: { ...casting, cost: cost.value } }, scope, cost.value, [])) return n;
     }
     return -1; // castability already passed at minCount, so this means a card-definition bug
 }
@@ -140,7 +142,7 @@ export function applyTargetSelections(state: GameState, targets: Target[]): Appl
             bindings: withEntry(casting.bindings, `target.${selectedSpecIndex}`, targets), // Inject targets as "target.#" bindings for costs and effects to refer to
         },
     };
-    return selectTargetOptions(nextState, []);
+    return selectTargetOptions(nextState);
 }
 
 export function applyTargetingDecision(state: GameState, answer: readonly Choice[]): ApplyResult {
@@ -157,14 +159,14 @@ export function applyTargetingDecision(state: GameState, answer: readonly Choice
 
 //#region Decide on optional costs and lock total cost
 
-function chooseOptionalCosts(state: GameState, events: readonly GameEvent[]): ApplyResult {
+function chooseOptionalCosts(state: GameState): ApplyResult {
     if (!state.casting) return fail("No casting in progress to cancel");
     let casting = { ...state.casting };
     if (!casting.optionalCostChoices) {
         const allCosts = getAbilityCost(state, state.casting.card, state.casting.ability);
         if (!allCosts) {
             // No costs to cast, continue to next step, skipping locking of costs
-            return payManaOptions(state, events);
+            return payManaOptions(state);
         }
         casting.optionalCostChoices = allCosts.filter((c) => c.kind === "optional");
     }
@@ -172,7 +174,7 @@ function chooseOptionalCosts(state: GameState, events: readonly GameEvent[]): Ap
     if (!nextOptional) {
         // All choices made, continue to next step
         delete casting["optionalCostChoices"];
-        return lockTotalCost({ ...state, casting }, events);
+        return lockTotalCost({ ...state, casting });
     }
 
     const nextState = { ...state, casting };
@@ -185,7 +187,7 @@ function chooseOptionalCosts(state: GameState, events: readonly GameEvent[]): Ap
     const finalCost = calculateFinalCost(nextState, scope, casting.ability);
     if (!finalCost.ok) return fail(finalCost.error);
     // Need to include the final cost in casting temporarily so that the mana payment forecasting that calls into payManaOptions doesn't error
-    if (!couldPayFinalCost({ ...nextState, casting: { ...casting, cost: finalCost.value } }, scope, casting.ability.kind, finalCost.value, [])) {
+    if (!couldPayFinalCost({ ...nextState, casting: { ...casting, cost: finalCost.value } }, scope, finalCost.value, [])) {
         return applyOptionalCostDecision(nextState, nextOptional.bindAs, false); // If we wouldn't be able to pay for this optional cost, bind it as false and move onto the next one
     }
 
@@ -198,7 +200,7 @@ function chooseOptionalCosts(state: GameState, events: readonly GameEvent[]): Ap
             onCancel: { kind: "cancelAbility" },
         }),
     );
-    return ok(decisionState, events);
+    return ok(decisionState, []);
 }
 
 export function applyOptionalCostDecision(state: GameState, bindAs: string, answer: boolean): ApplyResult {
@@ -209,10 +211,10 @@ export function applyOptionalCostDecision(state: GameState, bindAs: string, answ
     if (!currentChoice) return fail("No optional costs are left to choose for this cast");
     choices = answer ? [...currentChoice.cost.filter((c) => c.kind === "optional"), ...choices.slice(1)] : choices.slice(1); // If there are any nested optional costs (unlikely), append them to the start so they get chosen next
     const nextState = { ...state, casting: { ...state.casting, bindings: withEntry(state.casting.bindings, bindAs, answer), optionalCostChoices: choices } };
-    return chooseOptionalCosts(nextState, []);
+    return chooseOptionalCosts(nextState);
 }
 
-function lockTotalCost(state: GameState, events: readonly GameEvent[]): ApplyResult {
+function lockTotalCost(state: GameState): ApplyResult {
     if (!state.casting) return fail("No casting in progress to cancel");
     if (state.casting.optionalCostChoices) return fail("There are still optional costs that have yet to be decided on");
     const scope: EvalScope = {
@@ -222,19 +224,19 @@ function lockTotalCost(state: GameState, events: readonly GameEvent[]): ApplyRes
     };
     const finalCost = calculateFinalCost(state, scope, state.casting.ability);
     if (!finalCost.ok) return fail(finalCost.error);
-    return makeCostChoices({ ...state, casting: { ...state.casting, cost: finalCost.value } }, events); // Lock in final cost, then move on to cost choices
+    return makeCostChoices({ ...state, casting: { ...state.casting, cost: finalCost.value } }); // Lock in final cost, then move on to cost choices
 }
 
 //#endregion
 
 //#region Cost choices
 
-function makeCostChoices(state: GameState, events: readonly GameEvent[]): ApplyResult {
+function makeCostChoices(state: GameState): ApplyResult {
     if (!state.casting) return fail("No casting in progress to cancel");
     let casting = { ...state.casting };
     if (!casting.cost) return fail("Casting cost has not been locked in yet");
     if (casting.cost.components.length === 0) {
-        return payManaOptions(state, events); // If no costs need decisions, move on to mana payment
+        return payManaOptions(state); // If no costs need decisions, move on to mana payment
     }
 
     const player = casting.player;
@@ -245,54 +247,26 @@ function makeCostChoices(state: GameState, events: readonly GameEvent[]): ApplyR
     let nextState: GameState = { ...state, casting };
     const nextChoiceIndex = casting.costChoicesSelected.indexOf(false);
     if (nextChoiceIndex === -1) {
-        return payManaOptions(state, events); // Finished selecting cost choices, move on to mana payment
+        return payManaOptions(nextState); // Finished selecting cost choices, move on to mana payment
     }
 
-    const nextChoice = casting.cost?.components[nextChoiceIndex];
-    if (!nextChoice) return fail("Invalid cost to make selections for");
-    const castName = getCastName(nextState, casting);
-    const scope = {
-        controller: player,
-        source: card,
-        bindings: casting.bindings,
-    };
-    if (nextChoice.kind === "discard") {
-        const demands = buildDemands(nextState, scope, "discard", casting.cost.components, casting.costChoices, false);
-        const legalChoices = safePicks(demands, nextChoiceIndex);
-        if (legalChoices.length < nextChoice.amount) return fail("Ended up with an illegal cost choice selection");
-        nextState = openDecision(nextState, (id) =>
-            chooseMany({
-                id,
-                min: nextChoice.amount,
-                max: nextChoice.amount,
-                player,
-                prompt: `Choose ${nextChoice.amount} cards to discard to pay for ${castName}`,
-                options: legalChoices.map((o) => objectChoice(o, getCardName(nextState, o, true))),
-                then: nextChoice.bindAs ? { kind: "selectCostChoices", bindAs: nextChoice.bindAs } : { kind: "selectCostChoices" },
-                onCancel: { kind: "cancelAbility" },
-            }),
-        );
-        return ok(nextState, events);
-    } else if (nextChoice.kind === "sacrifice") {
-        const demands = buildDemands(nextState, scope, "sacrifice", casting.cost.components, casting.costChoices);
-        const legalChoices = safePicks(demands, nextChoiceIndex);
-        if (legalChoices.length < nextChoice.amount) return fail("Ended up with an illegal cost choice selection");
-        nextState = openDecision(nextState, (id) =>
-            chooseMany({
-                id,
-                min: nextChoice.amount,
-                max: nextChoice.amount,
-                player,
-                prompt: `Choose ${nextChoice.amount} permanents to sacrifice to pay for ${castName}`,
-                options: legalChoices.map((o) => objectChoice(o, getCardName(nextState, o, true))),
-                then: nextChoice.bindAs ? { kind: "selectCostChoices", bindAs: nextChoice.bindAs } : { kind: "selectCostChoices" },
-                onCancel: { kind: "cancelAbility" },
-            }),
-        );
-        return ok(nextState, events);
-    } else {
-        return applyCostChoiceDecision(nextState, undefined, []); // If the cost doesn't require a decision, push [] into the cost choices
-    }
+    const decisionState = buildCostDecision(
+        nextState,
+        {
+            controller: player,
+            source: card,
+            bindings: casting.bindings,
+        },
+        getCastName(nextState, casting),
+        casting.cost.components,
+        nextChoiceIndex,
+        casting.costChoices,
+        new Set(),
+        "selectCostChoices",
+        { kind: "cancelAbility" },
+    );
+    if (!decisionState.ok || decisionState.waiting) return decisionState;
+    else return applyCostChoiceDecision(decisionState.state, undefined, []); // If the cost doesn't require a decision, push [] into the cost choices. TODO: This currently drops the spellCastStart event if it reaches here.
 }
 
 export function applyCostChoiceDecision(state: GameState, bindAs: string | undefined, selection: readonly Choice[]): ApplyResult {
@@ -311,14 +285,14 @@ export function applyCostChoiceDecision(state: GameState, bindAs: string | undef
               )
             : state.casting.bindings;
     const nextState: GameState = { ...state, casting: { ...state.casting, costChoices: [...state.casting.costChoices, newChoices], costChoicesSelected: newSelected, bindings: newBindings } };
-    return makeCostChoices(nextState, []);
+    return makeCostChoices(nextState);
 }
 
 //#endregion
 
 //#region Pay mana
 
-export function payManaOptions(state: GameState, events: readonly GameEvent[]): ApplyResult {
+export function payManaOptions(state: GameState): ApplyResult {
     if (!state.casting) return fail("No casting in progress to pay for");
     const casting = state.casting;
     if (!casting.cost) return fail("Casting cost has not been locked in yet");
@@ -336,7 +310,7 @@ export function payManaOptions(state: GameState, events: readonly GameEvent[]): 
                     then: { kind: "costPayment" },
                 }),
             );
-            return ok(decisionState, events); // Null mana costs on activated abilities are fine, just skip this step
+            return ok(decisionState, []); // Null mana costs on activated abilities are fine, just skip this step
         }
     }
 
@@ -357,11 +331,17 @@ export function payManaOptions(state: GameState, events: readonly GameEvent[]): 
                 then: { kind: "costPayment" },
             }),
         );
-        return ok(decisionState, events);
+        return ok(decisionState, []);
     }
 
-    const chosen = new Set(casting.costChoices.flat());
-    const manaAbilities = getAllManaSources(state, player, card).filter((s) => !(chosen.has(s.source) && s.ability.cost.some((c) => c.kind === "sacrificeSelf"))); // If a mana source would sacrifice itself as part of its mana ability and that source is already being sacrificed as part of another cost, exclude it from the list
+    const manaAbilities = getAllManaSources(state, player).filter((s) => {
+        const sourceScope = { controller: player, bindings: {}, source: s.source };
+        const cost = calculateFinalCost(state, sourceScope, s.ability);
+        if (!cost.ok) return false;
+        if (cost.value.mana && state.players[player] && !canPayMana(state.players[player].manaPool, cost.value.mana)) return false;
+        if (!couldPayFinalNonManaCost(state, sourceScope, cost.value.components, [], getReservedObjects(state))) return false;
+        return true;
+    });
     if (manaAbilities.length === 0) return fail("Not enough mana abilities left to pay for this spell");
     const options = manaAbilities.map((ability) => abilityChoice(ability.source, ability.ref, getCardName(state, ability.source)));
 
@@ -388,7 +368,6 @@ export function applyAddManaDecision(state: GameState, answer: readonly Choice[]
     if (choice.value.kind !== "ability") return fail("Adding mana while casting has to be via an ability");
     const activatedResult = activateManaAbility(state, state.casting.player, choice.value.id, choice.value.ref);
     if (!activatedResult.ok) return activatedResult;
-    if (activatedResult.waiting) return activatedResult; // waiting for a decision; return as is
     const casting = activatedResult.state.casting;
     if (!casting) return fail("No spell is currently being cast");
     const nextState: GameState = {
@@ -398,7 +377,9 @@ export function applyAddManaDecision(state: GameState, answer: readonly Choice[]
             events: [...casting.events, ...activatedResult.events],
         },
     };
-    return payManaOptions(nextState, []);
+    if (activatedResult.waiting) return ok(nextState, []); // waiting for a decision; return as is
+    
+    return payManaOptions(nextState);
 }
 
 //#endregion
@@ -501,33 +482,9 @@ export function payCastingCost(state: GameState, casting: CastingInProgress): Ap
     if (!casting.cost) return ok(state, []);
     const snapshot = casting.kind === "spell" ? snapshotObject(state, casting.card) : casting.sourceSnapshot;
     if (!snapshot) return fail("Unable to locate spell");
-    const validationResult = validateCostChoices(state, casting);
+    const validationResult = validateCostChoices(state, casting.player, casting.cost, casting.costChoices);
     if (!validationResult.ok) return fail("Casting cost validation failed: " + validationResult.error);
     return payCosts(state, casting.player, snapshot, casting.ability, casting.cost, casting.costChoices);
-}
-
-function validateCostChoices(state: GameState, casting: CastingInProgress): Result<null> {
-    if (!casting.cost) return badResult("Invalid cost to validate");
-    for (const [i, c] of casting.cost.components.entries()) {
-        if (!costHasChoice(c.kind)) continue;
-        if (c.kind === "sacrifice") {
-            if (c.amount !== casting.costChoices[i]?.length) return badResult(`Cost #${i} (sacrifice) did not have the correct number of choices`);
-            if (
-                casting.costChoices[i].some((o) => {
-                    const obj = state.objects[o];
-                    if (!obj) return true;
-                    if (obj.controller !== casting.player) return true;
-                    if (obj.zone !== "battlefield") return true;
-                    return false;
-                })
-            )
-                return badResult(`Cost #${i} had at least one permanent selected that was no longer sacrificable`);
-        } else if (c.kind === "discard") {
-            if (c.amount !== casting.costChoices[i]?.length) return badResult(`Cost #${i} (discard) did not have the correct number of choices`);
-            if (casting.costChoices[i].some((o) => !state.players[casting.player]?.hand.includes(o))) return badResult(`Cost #${i} had at least one card selected that was no longer in hand`);
-        }
-    }
-    return goodResult(null);
 }
 
 //#endregion

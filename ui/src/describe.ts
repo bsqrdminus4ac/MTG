@@ -739,7 +739,7 @@ export function describeEvent(state: GameState, e: GameEvent): string {
       case "permanentDestroyed":
           return `${e.cardName} (#${e.object}) is destroyed${e.sourceName ? ` by ${e.sourceName}` : ""}`;
       case "permanentSacrificed":
-          return `${e.cardName} (#${e.object}) is sacrificed${e.sourceName ? ` by ${e.sourceName}` : ""}`;
+          return `${e.cardName} (#${e.object}) is sacrificed${e.sourceName ? ` ${e.sourceName}` : ""}`;
       case "cardDiscarded":
           return e.cause ? `${e.cause} causes ${e.player} to discard ${e.cardName} (#${e.card})` : `${e.player} discards ${e.cardName} (#${e.card})`;
       case "continuousEffectCreated":

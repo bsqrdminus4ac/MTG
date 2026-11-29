@@ -171,7 +171,11 @@ export interface ManaResolutionInProgress {
     sourceSnapshot: ObjectSnapshot;
     frames: readonly Frame[];
     bindings: Bindings;
-    abilityDescription: string;
+    ability: AbilityOfKind<"activated">;
+    cost: TotalCost | null;
+    costChoices: readonly (readonly ObjectId[])[];
+    costChoicesSelected: boolean[];
+    rollback: GameState; // state before mana ability was activated
     events: readonly GameEvent[]; // buffered until resolved
 }
 

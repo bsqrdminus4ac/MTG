@@ -1,4 +1,4 @@
-import { type ApplyResult, fail } from "../core/result";
+import { type ApplyResult, fail, ok } from "../core/result";
 import type { AbilityOfKind, AbilityRef } from "../model/abilities";
 import { snapshotObject } from "../model/characteristics";
 import { abilityText } from "../model/effects";
@@ -43,8 +43,10 @@ export function beginActivation(state: GameState, player: PlayerId, source: Obje
         sourceSnapshot,
         events: [],
     };
-
-    return continueCasting({ ...state, casting }, [
+    const castResult = continueCasting({ ...state, casting });
+    if (!castResult.ok) return castResult;
+    return ok(castResult.state, [
         { type: "abilityActivateStart", player, abilitySource: source, sourceName: sourceSnapshot.chars.name, description: abilityText(ability, sourceSnapshot.chars.name) },
+        ...castResult.events,
     ]);
 }

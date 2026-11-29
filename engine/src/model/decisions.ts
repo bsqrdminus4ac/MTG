@@ -106,6 +106,8 @@ export type Continuation = Readonly<
     | { kind: "selectTriggerTargets" }
     | { kind: "chooseOptionalCosts"; bindAs: string }
     | { kind: "selectCostChoices"; bindAs?: string }
+    | { kind: "selectManaCostChoices"; bindAs?: string }
+    | { kind: "cancelManaAbility" }
 >;
 
 interface DecisionBase {
