@@ -8,10 +8,10 @@ import type { GameEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import type { ManaType } from "../model/mana";
 import { getRemainingPlayersInTurnOrder, type Binding, type Bindings, type Frame, type GameState, type Target } from "../model/state";
-import { drawCardResult } from "../model/zones";
 import { getChoiceBinding, getObjectIdsFromBinding } from "../rules/bindings";
 import { evalCondition, resolveAmount } from "../rules/conditions";
 import { addContinuousEffect } from "../rules/continuousEffects";
+import { drawCardResult } from "../rules/draw";
 import { openDecision } from "../rules/pending";
 import { addManaEffect, damageObject, damagePlayer, destroyPermanent, discardCard, gainLife, loseLife } from "../rules/primitives";
 

@@ -6,9 +6,10 @@ import type { GameEvent } from "../model/events";
 import { emptyPool } from "../model/mana";
 import { type GameState, nextPlayer } from "../model/state";
 import { STEPS, type Step } from "../model/vocabulary";
-import { drawCardResult, moveObject } from "../model/zones";
 import { expireEffects } from "../rules/continuousEffects";
+import { drawCardResult } from "../rules/draw";
 import { openDecision } from "../rules/pending";
+import { changeZone } from "../rules/zoneChange";
 import { beginCombat, beginDeclareBlockers, startCombatDamage } from "./combat";
 import { givePriorityToActivePlayer } from "./priority";
 
@@ -111,7 +112,7 @@ export function finishDiscard(state: GameState, chosen: readonly Choice[]): Appl
     const out: GameEvent[] = [];
     for (const choice of chosen) {
         if (choice.value.kind !== "object") return fail("Unexpected choice");
-        const moved = moveObject(next, choice.value.id, "graveyard");
+        const moved = changeZone(next, choice.value.id, "graveyard");
         if (!moved) return fail("That card is gone");
         next = moved.state;
         out.push(...moved.events);

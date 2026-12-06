@@ -8,7 +8,8 @@ import { anyTarget, permanentOfType, type TargetFilter } from "../src/model/effe
 import { cardDefId, playerId, type StackId } from "../src/model/ids";
 import { getCachedCharacteristics, getMatchingObjects } from "../src/model/layers";
 import type { GameState, StackEntry, Target } from "../src/model/state";
-import { drawCard, moveObject } from "../src/model/zones";
+import { moveObject } from "../src/model/zones";
+import { drawCard } from "../src/rules/draw";
 import { getLegalTargets } from "../src/rules/targeting";
 import { createGame } from "../src/setup";
 import { makeContinuousEffect } from "./helpers";

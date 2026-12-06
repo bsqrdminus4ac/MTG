@@ -1,6 +1,6 @@
 import { type ApplyResult, ok } from "../core/result";
 import { assertNever, withEntry, without } from "../core/util";
-import { getCardName, snapshotObject } from "./characteristics";
+import { snapshotObject } from "./characteristics";
 import type { ContinuousEffect } from "./continuous";
 import type { GameEvent } from "./events";
 import { nextID, type ObjectId, type PlayerId, type Timestamp } from "./ids";
@@ -35,8 +35,9 @@ function updateZone(state: GameState, owner: PlayerId, zone: Zone, fn: (list: re
 
 export interface MoveResult {
     readonly state: GameState;
-    readonly newId: ObjectId;
     readonly events: readonly GameEvent[];
+    readonly newId: ObjectId;
+    readonly destination: Zone;
 }
 
 /**
@@ -80,6 +81,7 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: 
     return {
         state: next,
         newId,
+        destination: to,
         events: [
             {
                 type: "cardMoved",
@@ -124,30 +126,3 @@ function handleContinuousEffectsOnMove(state: GameState, oldId: ObjectId, from: 
     return ok(state, []);
 }
 
-export function drawCardResult(state: GameState, player: PlayerId): ApplyResult {
-    const draw = drawCard(state, player);
-    return ok(draw.state, draw.events);
-}
-
-export function drawCard(state: GameState, player: PlayerId): { state: GameState; events: readonly GameEvent[] } {
-    const p = state.players[player];
-    if (!p) return { state, events: [] };
-
-    const top = p.library[p.library.length - 1];
-    if (top === undefined) {
-        const marked = { ...p, drewFromEmptyLibrary: true };
-        return {
-            state: {
-                ...state,
-                players: withEntry(state.players, player, marked),
-            },
-            events: [],
-        };
-    }
-    const moved = moveObject(state, top, "hand");
-    if (!moved) return { state, events: [] };
-    return {
-        state: moved.state,
-        events: [...moved.events, { type: "cardDrawn", player, card: moved.newId, cardName: getCardName(moved.state, moved.newId) }],
-    };
-}

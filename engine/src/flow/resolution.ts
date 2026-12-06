@@ -6,11 +6,11 @@ import type { EffectContext } from "../model/effects";
 import type { GameEvent } from "../model/events";
 import type { Binding, EvalScope, Frame, GameState, ResolutionInProgress } from "../model/state";
 import type { Zone } from "../model/vocabulary";
-import { moveObject } from "../model/zones";
 import { evalCondition } from "../rules/conditions";
 import { getEntryName } from "../rules/stack";
 import { isTargetLegal } from "../rules/targeting";
 import { detectTriggers } from "../rules/triggers";
+import { changeZone } from "../rules/zoneChange";
 import { ask, runFrames } from "./effects";
 import { givePriorityToActivePlayer } from "./priority";
 
@@ -46,7 +46,7 @@ export function beginResolution(state: GameState): ApplyResult {
     if (fizzleReason) {
         const entryName: string = getEntryName(next, entry);
         if (entry.kind === "spell") {
-            const moved = moveObject(next, entry.source, "graveyard");
+            const moved = changeZone(next, entry.source, "graveyard");
             if (!moved) return fail("Unable to move fizzled spell to its owner's graveyard");
             return givePriorityToActivePlayer(moved.state, [{ type: "stackEntryFizzles", id: entry.id, entryName, reason: fizzleReason }, ...moved.events]);
         } else {
@@ -119,7 +119,7 @@ export function finishResolution(state: GameState, events: readonly GameEvent[])
         if (!chars) return fail("Unable to identify characteristics of resolving spell");
         out.push({ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) });
         const dest: Zone = chars.types.some((t) => isPermanentType(t)) ? "battlefield" : "graveyard";
-        const moved = moveObject(currentState, resolving.entry.source, dest);
+        const moved = changeZone(currentState, resolving.entry.source, dest);
         if (moved) {
             currentState = moved.state;
             out.push(...moved.events);

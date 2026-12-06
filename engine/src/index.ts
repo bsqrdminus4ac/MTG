@@ -17,4 +17,6 @@ export * from "./model/predicates";
 export * from "./model/state";
 export * from "./model/vocabulary";
 export * from "./model/zones";
+export * from "./rules/draw";
 export * from "./setup";
+

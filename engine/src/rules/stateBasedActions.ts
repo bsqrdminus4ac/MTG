@@ -4,7 +4,7 @@ import { snapshotObject } from "../model/characteristics";
 import type { GameEvent } from "../model/events";
 import type { ObjectId } from "../model/ids";
 import type { GameState, ObjectSnapshot } from "../model/state";
-import { moveObject } from "../model/zones";
+import { changeZone } from "./zoneChange";
 
 export function checkStateBasedActions(state: GameState, eventsSoFar: GameEvent[]): ApplyResult {
     const nextState = applySequentially(state, [
@@ -112,8 +112,8 @@ function checkFor0Toughness(state: GameState): ApplyResult {
         }
     }
     for (const snapshot of idsToMove) {
-        // TODO: Pass pre-batch state to moveObject so that it can generate the correct LKI for the event.
-        const result = moveObject(currentState, snapshot.id, "graveyard", snapshot);
+        // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
+        const result = changeZone(currentState, snapshot.id, "graveyard", snapshot);
         if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
         currentState = result.state;
         events.push(...result.events);
@@ -135,8 +135,8 @@ function checkForLethalDamage(state: GameState): ApplyResult {
         }
     }
     for (const snapshot of idsToMove) {
-        // TODO: Pass pre-batch state to moveObject so that it can generate the correct LKI for the event.
-        const result = moveObject(currentState, snapshot.id, "graveyard", snapshot);
+        // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
+        const result = changeZone(currentState, snapshot.id, "graveyard", snapshot);
         if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
         currentState = result.state;
         events.push(...result.events);
@@ -160,8 +160,8 @@ function checkFor0Loyalty(state: GameState): ApplyResult {
         }
     }
     for (const snapshot of idsToMove) {
-        // TODO: Pass pre-batch state to moveObject so that it can generate the correct LKI for the event.
-        const result = moveObject(currentState, snapshot.id, "graveyard", snapshot);
+        // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
+        const result = changeZone(currentState, snapshot.id, "graveyard", snapshot);
         if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
         currentState = result.state;
         events.push(...result.events);

@@ -40,6 +40,7 @@ Never import upward (`model` must not import `rules`/`flow`; `rules` must not im
 - `GameState` is immutable. Functions return a new state; never mutate. ID and timestamp generation goes through `nextID`, which returns `[state, id]`.
 - Operations that can fail or emit events return `ApplyResult` (`ok(state, events)` / `fail(reason)`), composed with `applySequentially`. Reasons are shown to the player, so write them as sentences.
 - Everything observable emits a `GameEvent`. The log, the UI, and triggers all read events; do not add side channels.
+- A `GameObject` gets moved between zones via `moveObject()`, but all object movement goes through `changeZone()` first to handle potential replacement effects, so only `changeZone` calls `moveObject`.
 
 **Player decisions:**
 

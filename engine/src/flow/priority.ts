@@ -6,12 +6,12 @@ import type { GameEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { refKey } from "../model/layers";
 import { type GameState, nextPlayer } from "../model/state";
-import { moveObject } from "../model/zones";
 import { getAllActivatableAbilities } from "../rules/abilityQueries";
 import { openDecision } from "../rules/pending";
 import { checkStateBasedActions } from "../rules/stateBasedActions";
 import { canPlayLand } from "../rules/timing";
 import { detectTriggers } from "../rules/triggers";
+import { changeZone } from "../rules/zoneChange";
 import { checkActivatable, checkCastable } from "./castability";
 import { beginResolution } from "./resolution";
 import { placePendingTriggers } from "./triggers";
@@ -159,7 +159,7 @@ export function playLand(state: GameState, player: PlayerId, card: ObjectId): Ap
     if (!getCharacteristics(state, card)?.types.includes("Land")) return fail("That card isn't a land");
     if (!canPlayLand(state, player)) return fail("You can't play a land right now");
 
-    const moved = moveObject(state, card, "battlefield");
+    const moved = changeZone(state, card, "battlefield");
     if (!moved) return fail("That card is gone");
 
     const p = moved.state.players[player];

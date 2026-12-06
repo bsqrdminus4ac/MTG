@@ -7,11 +7,11 @@ import type { GameEvent } from "../model/events";
 import { type ObjectId, type PlayerId } from "../model/ids";
 import { canPayMana, costStr } from "../model/mana";
 import type { CastingInProgress, EvalScope, GameState, Target } from "../model/state";
-import { moveObject } from "../model/zones";
 import { calculateFinalCost, getAbilityCost, payCosts } from "../rules/costs";
 import { openDecision } from "../rules/pending";
 import { getAbilityForSpell, pushStackEntry, type NewStackEntry } from "../rules/stack";
 import { buildTargetOptions, buildTargetPrompt, getLegalTargets } from "../rules/targeting";
+import { changeZone } from "../rules/zoneChange";
 import { checkCastable, couldPayFinalCost, couldPayFinalNonManaCost, getReservedObjects } from "./castability";
 import { buildCostDecision, validateCostChoices } from "./costChoices";
 import { activateManaAbility, getAllManaSources } from "./manaAbilities";
@@ -31,7 +31,7 @@ export function beginSpellCast(state: GameState, player: PlayerId, card: ObjectI
     if (!spell) return fail("This card has no spell abilities to cast");
     targetSpecs = new Array(spell.targets.length).fill(false);
 
-    const moveResult = moveObject(state, card, "stack");
+    const moveResult = changeZone(state, card, "stack");
     if (!moveResult) return fail("Unable to move the spell to the stack");
 
     let castingState: GameState = {
