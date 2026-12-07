@@ -7,7 +7,7 @@ import type { ObjectId, PlayerId } from "../model/ids";
 import type { Bindings, EvalScope, GameState } from "../model/state";
 import { findActivatableAbility } from "../rules/abilityQueries";
 import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices, type TotalCost } from "../rules/costs";
-import { cantCastDueToRestriction } from "../rules/restrictions";
+import { cantCastDueToRestriction } from "../rules/rulesModifications";
 import { getAbilityForSpell } from "../rules/stack";
 import { hasEnoughTargets } from "../rules/targeting";
 import { canCastSpellNow } from "../rules/timing";

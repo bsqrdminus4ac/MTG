@@ -4,7 +4,7 @@ import type { Characteristics } from "../model/cardDefinition";
 import { getAbilityByRef, getAllAbilities, getCharacteristics, hasCardType, hasKeyword } from "../model/characteristics";
 import type { ObjectId, PlayerId } from "../model/ids";
 import type { GameObject, GameState } from "../model/state";
-import { cantActivateAbilityDueToRestriction } from "./restrictions";
+import { cantActivateAbilityDueToRestriction } from "./rulesModifications";
 import { canPlayInstantSpeed, canPlaySorcerySpeed } from "./timing";
 
 export function findActivatableAbility(state: GameState, player: PlayerId, source: ObjectId, abilityRef: AbilityRef): Result<{ chars: Characteristics; ability: AbilityOfKind<"activated"> }> {

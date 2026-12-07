@@ -5,7 +5,7 @@ import { objectChoice, playerChoice, type Choice } from "../model/decisions";
 import type { TargetFilter, TargetSpec } from "../model/effects";
 import { evalObjectPredicate, evalPlayerPredicate, evalStackPredicate } from "../model/evalPredicates";
 import type { EvalScope, GameState, Target } from "../model/state";
-import { cantBeTargetedByDueToRestriction } from "./restrictions";
+import { cantBeTargetedByDueToRestriction } from "./rulesModifications";
 
 export function isTargetLegal(state: GameState, scope: EvalScope, target: Target, filter: TargetFilter): Result<boolean> {
     if (target.kind === "object" && cantBeTargetedByDueToRestriction(state, target.id, scope.source)) return goodResult(false);

@@ -1,9 +1,25 @@
 import { goodResult, isTrue, type Result } from "../core/result";
 import { assertNever } from "../core/util";
+import { replacementSubjectSnapshot } from "../rules/replacement";
 import { snapshotObject } from "./characteristics";
-import type { EventOfType, GameEvent } from "./events";
+import type { EventOfType, GameEvent, ProposedEvent } from "./events";
 import type { PlayerId } from "./ids";
-import { compareNumbers, isCombinator, type EventLeaf, type EventLeaves, type EventPredicate, type ObjectLeaf, type ObjectPredicate, type PlayerLeaf, type PlayerPredicate, type Predicate, type StackLeaf, type StackPredicate } from "./predicates";
+import {
+    compareNumbers,
+    isCombinator,
+    type EventLeaf,
+    type EventLeaves,
+    type EventPredicate,
+    type ObjectLeaf,
+    type ObjectPredicate,
+    type PlayerLeaf,
+    type PlayerPredicate,
+    type Predicate,
+    type ProposedEventLeaf,
+    type ProposedEventPredicate,
+    type StackLeaf,
+    type StackPredicate,
+} from "./predicates";
 import type { EvalScope, GameState, ObjectSnapshot, StackEntry } from "./state";
 
 export function evalPredicate<T extends { kind: string }>(predicate: Predicate<T>, evalFunc: (leaf: T) => Result<boolean>): Result<boolean> {
@@ -34,6 +50,8 @@ export const evalStackPredicate = (state: GameState, scope: EvalScope, entry: St
 
 export const evalEventPredicate = (state: GameState, scope: EvalScope, event: GameEvent, p: EventPredicate) => evalPredicate(p, (leaf) => evalEventLeaf(state, scope, event, leaf));
 
+export const evalProposedEventPredicate = (state: GameState, scope: EvalScope, event: ProposedEvent, p: ProposedEventPredicate) =>
+    evalPredicate(p, (leaf) => evalProposedEventLeaf(state, scope, event, leaf));
 
 export function evalObjectLeaf(scope: EvalScope, obj: ObjectSnapshot, predicate: ObjectLeaf): Result<boolean> {
     switch (predicate.kind) {
@@ -158,4 +176,27 @@ function moverSnapshot(state: GameState, event: EventOfType<"cardMoved">, leaf: 
     const arriving = leaf.to === "battlefield";
     const snap = arriving ? event.after : (event.before ?? event.after);
     return snap ?? snapshotObject(state, event.newId); // may be undefined if the object is gone
+}
+
+function evalProposedEventLeaf(state: GameState, scope: EvalScope, event: ProposedEvent, predicate: ProposedEventLeaf): Result<boolean> {
+    switch (predicate.kind) {
+        case "zoneChange": {
+            if (event.kind !== "zoneChange") return goodResult(false);
+            const objectSnapshot = replacementSubjectSnapshot(state, event);
+            return goodResult(
+                (!predicate.from || event.from === predicate.from) &&
+                    (!predicate.to || event.to === predicate.to) &&
+                    (!predicate.object || (objectSnapshot !== undefined && isTrue(evalObjectPredicate(scope, objectSnapshot, predicate.object)))) &&
+                    (!predicate.cause || predicate.cause.includes(event.cause.kind)),
+            );
+        }
+        case "drawCard":
+            if (event.kind !== "draw") return goodResult(false);
+            return goodResult(
+                (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.player, predicate.player))) &&
+                    (!predicate.source || (event.source !== undefined && isTrue(evalObjectPredicate(scope, event.source, predicate.source)))),
+            );
+        default:
+            return assertNever(predicate);
+    }
 }

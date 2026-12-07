@@ -1,5 +1,5 @@
 import { assertNever } from "../core/util";
-import type { GameEvent } from "./events";
+import type { GameEvent, ZoneChangeCause } from "./events";
 import type { Color } from "./mana";
 import type { CardType, Keyword, Step, Supertype, Zone } from "./vocabulary";
 
@@ -88,3 +88,8 @@ export const isTriggerEvent = (event: GameEvent): event is TriggerGameEvent => T
 
 type AssertExtends<T extends U, U> = T;
 type _EventLeafKeysAreGameEvents = AssertExtends<TriggerEvent, GameEvent["type"]>;
+
+export type ProposedEventLeaf =
+    | Readonly<{ kind: "zoneChange"; from?: Zone; to?: Zone; object?: ObjectPredicate; cause?: ZoneChangeCause["kind"][] }>
+    | Readonly<{ kind: "drawCard"; player?: PlayerPredicate; source?: ObjectPredicate }>;
+export type ProposedEventPredicate = Predicate<ProposedEventLeaf>;

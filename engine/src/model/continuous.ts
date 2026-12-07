@@ -4,6 +4,7 @@ import type { EffectTarget } from "./effects";
 import type { EffectId, ObjectId, PlayerId, Timestamp } from "./ids";
 import type { Color, ManaCost } from "./mana";
 import type { ObjectPredicate, PlayerPredicate } from "./predicates";
+import type { ReplacementModification } from "./replacements";
 import type { CardType, Keyword, Zone } from "./vocabulary";
 
 export type Layer =
@@ -84,7 +85,7 @@ export type PlayerRulesModification =
           addComponents?: NonManaCost[];
       }>;
 
-export type RulesModification = ObjectRulesModification | PlayerRulesModification;
+export type RulesModification = ObjectRulesModification | PlayerRulesModification | ReplacementModification;
 
 export type Modification = CharacteristicModification | RulesModification;
 

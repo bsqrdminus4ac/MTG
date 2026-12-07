@@ -6,12 +6,7 @@ import { cardDefId, playerId } from "../../src/model/ids";
 import type { ObjectPredicate } from "../../src/model/predicates";
 import type { GameState } from "../../src/model/state";
 import { calculateFinalCost } from "../../src/rules/costs";
-import {
-    cantAttackDueToRestriction,
-    cantBlockDueToRestriction,
-    cantCastDueToRestriction,
-    cantPlayLandDueToRestriction,
-} from "../../src/rules/restrictions";
+import { cantAttackDueToRestriction, cantBlockDueToRestriction, cantCastDueToRestriction, cantPlayLandDueToRestriction } from "../../src/rules/rulesModifications";
 import { createGame } from "../../src/setup";
 import { makeContinuousEffect, moveDefinition } from "../helpers";
 

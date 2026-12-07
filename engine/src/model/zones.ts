@@ -33,11 +33,14 @@ function updateZone(state: GameState, owner: PlayerId, zone: Zone, fn: (list: re
     }
 }
 
+export type EnteringState = Partial<Pick<GameObject, "tapped" | "counters">>;
+
 export interface MoveResult {
     readonly state: GameState;
     readonly events: readonly GameEvent[];
     readonly newId: ObjectId;
     readonly destination: Zone;
+    readonly enteredBattlefieldSnapshot: ObjectSnapshot | undefined;
 }
 
 /**
@@ -66,7 +69,7 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: 
 
     next = updateZone(next, obj.owner, obj.zone, (list) => list.filter((x) => x !== id));
     next = updateZone(next, obj.owner, to, (list) => [...list, newId]);
-    
+
     const effectResult = handleContinuousEffectsOnMove(next, id, obj.zone);
     if (!effectResult.ok) return null;
     next = effectResult.state;
@@ -82,6 +85,7 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: 
         state: next,
         newId,
         destination: to,
+        enteredBattlefieldSnapshot: after,
         events: [
             {
                 type: "cardMoved",
@@ -126,3 +130,7 @@ function handleContinuousEffectsOnMove(state: GameState, oldId: ObjectId, from: 
     return ok(state, []);
 }
 
+export function previewEntering(state: GameState, id: ObjectId, entering?: EnteringState): ObjectSnapshot | undefined {
+    const dryRun = moveObject(state, id, "battlefield");
+    return dryRun?.enteredBattlefieldSnapshot;
+}

@@ -90,6 +90,35 @@ describe("text describers", () => {
                 includeManaAbilities: true,
             }),
         ).toBe("activated abilities cost {2} more to activate");
+        expect(
+            describeModification({
+                kind: "replace",
+                when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
+                action: { kind: "prevent" },
+            }),
+        ).toBe("prevent the event when a card would move from battlefield to graveyard");
+        expect(
+            describeModification({
+                kind: "replace",
+                when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
+                action: { kind: "changeDestination", to: "exile" },
+            }),
+        ).toBe("change the destination to exile when a card would move from battlefield to graveyard");
+        expect(
+            describeModification({
+                kind: "replace",
+                when: { kind: "zoneChange", to: "battlefield" },
+                action: { kind: "enterWith", changes: { tapped: true, counters: { "+1/+1": 2 } } },
+            }),
+        ).toBe("enter tapped and with 2 +1/+1 counters when a card would move to battlefield");
+        expect(
+            describeModification({
+                kind: "replace",
+                when: { kind: "drawCard", player: { kind: "you" } },
+                action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
+                isOptional: true,
+            }),
+        ).toBe("may do you gain 1 life instead when you would draw a card");
     });
 
     test("static abilities describe their affected objects and all modifications", () => {

@@ -3,6 +3,7 @@ import { type ObjectId, type PlayerId, type StackId } from "./ids";
 import type { ManaType } from "./mana";
 import type { AttackableTarget, ObjectSnapshot, Target } from "./state";
 import type { Step, Zone } from "./vocabulary";
+import type { EnteringState } from "./zones";
 
 type WinLossEvent = Readonly<{ type: "lostTheGame"; player: PlayerId; cause: string }> | Readonly<{ type: "wonTheGame"; player: PlayerId }>;
 
@@ -89,10 +90,10 @@ export type EventBindingNames = {
 
 //#region Proposed events
 
-type ZoneChangeCause =
-    | { kind: "cast" }                  // to the stack
-    | { kind: "playLand" }              // special action
-    | { kind: "resolution" }            // spell leaving the stack after resolving
+export type ZoneChangeCause =
+    | { kind: "cast" } // to the stack
+    | { kind: "playLand" } // special action
+    | { kind: "resolution" } // spell leaving the stack after resolving
     | { kind: "destroy" }
     | { kind: "sacrifice" }
     | { kind: "discard" }
@@ -100,8 +101,8 @@ type ZoneChangeCause =
     | { kind: "stateBasedAction"; check: "zeroToughness" | "lethalDamage" | "zeroLoyalty" }
     | { kind: "effect" };               // generic put/exile/return by an effect, for later
 
-export type ProposedEvent = 
-    | { kind: "zoneChange"; object: ObjectId; from: Zone; to: Zone; cause: ZoneChangeCause; source?: ObjectSnapshot }
-    | { kind: "draw"; player: PlayerId; source?: ObjectSnapshot }
+export type ProposedEvent =
+    | { kind: "zoneChange"; object: ObjectId; from: Zone; to: Zone; cause: ZoneChangeCause; enteringWith?: EnteringState; source?: ObjectSnapshot }
+    | { kind: "draw"; player: PlayerId; source?: ObjectSnapshot };
 
 //#endregion

@@ -1,7 +1,7 @@
 import type { Characteristics } from "../model/cardDefinition";
 import type { PlayerId } from "../model/ids";
 import type { GameState } from "../model/state";
-import { cantPlayLandDueToRestriction } from "./restrictions";
+import { cantPlayLandDueToRestriction } from "./rulesModifications";
 
 /** Sorcery-speed land drop timing. Doesn't yet account for effects that allow extra land drops. */
 export function canPlayLand(state: GameState, player: PlayerId): boolean {

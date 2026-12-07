@@ -30,6 +30,7 @@ import {
     type ObjectId,
     type ObjectPredicate,
     type PlayerPredicate,
+    type ProposedEventPredicate,
     type StackId,
     type StaticEffect,
     type Target,
@@ -132,23 +133,67 @@ export function describeModification(m: Modification): string {
           return "can't play lands";
       case "modifyCost": {
           const subject = m.costOf === "spell" ? "spells" : "activated abilities";
-          const source = m.what
-              ? m.costOf === "spell"
-                  ? ` whose source ${describeObjectCondition(m.what)}`
-                  : ` of ${describeObjectPredicate(m.what)}`
-              : "";
+          const source = m.what ? (m.costOf === "spell" ? ` whose source ${describeObjectCondition(m.what)}` : ` of ${describeObjectPredicate(m.what)}`) : "";
           const action = m.costOf === "spell" ? "cast" : "activate";
           const manaAbilities = m.costOf === "activated" && !m.includeManaAbilities ? " (excluding mana abilities)" : "";
-          const changes = [
-              ...(m.increase ? [`cost ${describeManaCost(m.increase)} more to ${action}`] : []),
-              ...(m.reduce ? [`cost ${describeManaCost(m.reduce)} less to ${action}`] : []),
-          ];
+          const changes = [...(m.increase ? [`cost ${describeManaCost(m.increase)} more to ${action}`] : []), ...(m.reduce ? [`cost ${describeManaCost(m.reduce)} less to ${action}`] : [])];
           if (changes.length === 0) return `${subject}${source} have no cost modification`;
           return `${subject}${source}${manaAbilities} ${changes.join(" and ")}`;
+      }
+      case "replace": {
+          const condition = describeProposedEventPredicate(m.when);
+          const action = describeReplacementAction(m.action);
+          return `${m.isOptional ? "may " : ""}${action} when ${condition}`;
       }
       default:
           return unreachable(m);
   }
+}
+
+function describeProposedEventPredicate(predicate: ProposedEventPredicate): string {
+    if (predicate.kind === "not") return `the event does not match ${describeProposedEventPredicate(predicate.of)}`;
+    if (predicate.kind === "all" || predicate.kind === "any") {
+        const parts = predicate.of.map(describeProposedEventPredicate);
+        return parts.join(predicate.kind === "all" ? " and " : " or ");
+    }
+    switch (predicate.kind) {
+        case "zoneChange": {
+            const object = predicate.object ? describeObjectPredicate(predicate.object) : "a card";
+            const from = predicate.from ? ` from ${predicate.from}` : "";
+            const to = predicate.to ? ` to ${predicate.to}` : "";
+            const cause = predicate.cause?.length ? ` due to ${predicate.cause.join(" or ")}` : "";
+            return `${object} would move${from}${to}${cause}`;
+        }
+        case "drawCard": {
+            const player = predicate.player ? describePlayerPredicate(predicate.player) : "a player";
+            return `${player} would draw a card`;
+        }
+        default:
+            return unreachable(predicate);
+    }
+}
+
+function describeReplacementAction(action: Extract<Modification, { kind: "replace" }>["action"]): string {
+    switch (action.kind) {
+        case "prevent":
+            return "prevent the event";
+        case "changeDestination":
+            return `change the destination to ${action.to}`;
+        case "enterWith": {
+            const changes: string[] = [];
+            if (action.changes.tapped) changes.push("tapped");
+            if (action.changes.counters) {
+                for (const [counter, amount] of Object.entries(action.changes.counters)) {
+                    changes.push(`with ${describeAmount(amount)} ${counter} counter${amount === 1 ? "" : "s"}`);
+                }
+            }
+            return changes.length > 0 ? `enter ${changes.join(" and ")}` : "enter unchanged";
+        }
+        case "instead":
+            return `do ${describeEffects(action.do)} instead`;
+        default:
+            return unreachable(action);
+    }
 }
 
 function describeModifications(modifications: readonly Modification[]): string {

@@ -11,7 +11,7 @@ import type { EvalScope, GameState, ObjectSnapshot } from "../model/state";
 import { getFlagBinding } from "./bindings";
 import { resolveAmount } from "./conditions";
 import { discardCard, loseLife, sacrificePermanent, tapPermanent } from "./primitives";
-import { getTotalCostModifications } from "./restrictions";
+import { getTotalCostModifications } from "./rulesModifications";
 
 export type TotalCost = Readonly<{
     mana: ManaCost | null;

@@ -7,7 +7,7 @@ import type { ObjectId, PlayerId } from "../model/ids";
 import type { AttackableTarget, CombatInfo, CombatInProgress, GameState, ObjectSnapshot } from "../model/state";
 import { openDecision } from "../rules/pending";
 import { damageObject, damagePlayer, tapPermanent } from "../rules/primitives";
-import { cantAttackDueToRestriction, cantBeBlockedByDueToRestriction, cantBlockDueToRestriction } from "../rules/restrictions";
+import { cantAttackDueToRestriction, cantBeBlockedByDueToRestriction, cantBlockDueToRestriction } from "../rules/rulesModifications";
 import { givePriorityToActivePlayer } from "./priority";
 
 export const isAttacking = (state: GameState, object: ObjectId): boolean => state.combat !== null && state.combat.attackers[object]?.attackTarget !== undefined;

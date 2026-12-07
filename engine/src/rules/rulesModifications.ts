@@ -10,26 +10,26 @@ import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/man
 import type { AttackableTarget, EvalScope, GameState } from "../model/state";
 import type { Keyword } from "../model/vocabulary";
 
-type RestrictionData = {
+export type RulesModData = {
     source: ObjectId;
     sourceName: string;
     controller: PlayerId;
     affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
-    restriction: RulesModification;
+    modification: RulesModification;
     fromKeyword?: Keyword;
 };
 
-type RestrictionInfo = Map<RulesModification["kind"], RestrictionData[]>;
+export type RulesModInfo = Map<RulesModification["kind"], RulesModData[]>;
 
-const restrictionCache = new WeakMap<GameState["objects"], WeakMap<GameState["continuousEffects"], RestrictionInfo>>();
+const rulesModCache = new WeakMap<GameState["objects"], WeakMap<GameState["continuousEffects"], RulesModInfo>>();
 
 export function cantAttackDueToRestriction(state: GameState, attacker: ObjectId, target?: AttackableTarget): boolean {
-    const restrictions = getActiveRestrictions(state).get("cantAttack");
+    const restrictions = getActiveRulesModifications(state).get("cantAttack");
     if (!restrictions) return false;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind !== "cantAttack") continue;
-        if (restrictionAffectsObject(state, attacker, restriction)) {
-            const targetFilter = restriction.restriction.who;
+        if (restriction.modification.kind !== "cantAttack") continue;
+        if (rulesModAffectsObject(state, attacker, restriction)) {
+            const targetFilter = restriction.modification.who;
             if (!targetFilter) return true;
             if (targetFilter.kind === "object" && target?.kind === "object") {
                 const targetSnapshot = snapshotObject(state, target.id);
@@ -44,86 +44,86 @@ export function cantAttackDueToRestriction(state: GameState, attacker: ObjectId,
 }
 
 export function cantBlockDueToRestriction(state: GameState, blocker: ObjectId, attacker: ObjectId): boolean {
-    const restrictions = getActiveRestrictions(state).get("cantBlock");
+    const restrictions = getActiveRulesModifications(state).get("cantBlock");
     if (!restrictions) return false;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind !== "cantBlock") continue;
-        if (restrictionAffectsObject(state, blocker, restriction)) {
-            if (!restriction.restriction.who) return true;
+        if (restriction.modification.kind !== "cantBlock") continue;
+        if (rulesModAffectsObject(state, blocker, restriction)) {
+            if (!restriction.modification.who) return true;
             const attackerSnapshot = snapshotObject(state, attacker);
             if (!attackerSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, attackerSnapshot, restriction.restriction.who))) return true;
+            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, attackerSnapshot, restriction.modification.who))) return true;
         }
     }
     return false;
 }
 
 export function cantBeBlockedByDueToRestriction(state: GameState, attacker: ObjectId, blocker: ObjectId): boolean {
-    const restrictions = getActiveRestrictions(state).get("cantBeBlocked");
+    const restrictions = getActiveRulesModifications(state).get("cantBeBlocked");
     if (!restrictions) return false;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind !== "cantBeBlocked") continue;
-        if (restrictionAffectsObject(state, blocker, restriction)) {
-            if (!restriction.restriction.by) return true;
+        if (restriction.modification.kind !== "cantBeBlocked") continue;
+        if (rulesModAffectsObject(state, blocker, restriction)) {
+            if (!restriction.modification.by) return true;
             const blockerSnapshot = snapshotObject(state, blocker);
             if (!blockerSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, blockerSnapshot, restriction.restriction.by))) return true;
+            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, blockerSnapshot, restriction.modification.by))) return true;
         }
     }
     return false;
 }
 
 export function cantBeTargetedByDueToRestriction(state: GameState, target: ObjectId, source: ObjectId): boolean {
-    const restrictions = getActiveRestrictions(state).get("cantBeTargeted");
+    const restrictions = getActiveRulesModifications(state).get("cantBeTargeted");
     if (!restrictions) return false;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind !== "cantBeTargeted") continue;
-        if (restrictionAffectsObject(state, target, restriction)) {
-            if (!restriction.restriction.by) return true;
+        if (restriction.modification.kind !== "cantBeTargeted") continue;
+        if (rulesModAffectsObject(state, target, restriction)) {
+            if (!restriction.modification.by) return true;
             const sourceSnapshot = snapshotObject(state, source);
             if (!sourceSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.restriction.by))) return true;
+            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.by))) return true;
         }
     }
     return false;
 }
 
 export function cantCastDueToRestriction(state: GameState, player: PlayerId, card: ObjectId): boolean {
-    const restrictions = getActiveRestrictions(state).get("cantCast");
+    const restrictions = getActiveRulesModifications(state).get("cantCast");
     if (!restrictions) return false;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind !== "cantCast") continue;
-        if (restrictionAffectsPlayer(state, player, restriction)) {
-            if (!restriction.restriction.what) return true;
+        if (restriction.modification.kind !== "cantCast") continue;
+        if (rulesModAffectsPlayer(state, player, restriction)) {
+            if (!restriction.modification.what) return true;
             const cardSnapshot = snapshotObject(state, card);
             if (!cardSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, cardSnapshot, restriction.restriction.what))) return true;
+            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, cardSnapshot, restriction.modification.what))) return true;
         }
     }
     return false;
 }
 
 export function cantActivateAbilityDueToRestriction(state: GameState, player: PlayerId, source: ObjectId, ability: AbilityOfKind<"activated">): boolean {
-    const restrictions = getActiveRestrictions(state).get("cantActivateAbilities");
+    const restrictions = getActiveRulesModifications(state).get("cantActivateAbilities");
     if (!restrictions) return false;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind !== "cantActivateAbilities") continue;
-        if (restrictionAffectsPlayer(state, player, restriction)) {
-            if (!restriction.restriction.includeManaAbilities && ability.isManaAbility) continue;
-            if (!restriction.restriction.what) return true;
+        if (restriction.modification.kind !== "cantActivateAbilities") continue;
+        if (rulesModAffectsPlayer(state, player, restriction)) {
+            if (!restriction.modification.includeManaAbilities && ability.isManaAbility) continue;
+            if (!restriction.modification.what) return true;
             const sourceSnapshot = snapshotObject(state, source);
             if (!sourceSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.restriction.what))) return true;
+            if (isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.what))) return true;
         }
     }
     return false;
 }
 
 export function cantPlayLandDueToRestriction(state: GameState, player: PlayerId): boolean {
-    const restrictions = getActiveRestrictions(state).get("cantPlayLands");
+    const restrictions = getActiveRulesModifications(state).get("cantPlayLands");
     if (!restrictions) return false;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind === "cantPlayLands" && restrictionAffectsPlayer(state, player, restriction)) {
+        if (restriction.modification.kind === "cantPlayLands" && rulesModAffectsPlayer(state, player, restriction)) {
             return true;
         }
     }
@@ -136,7 +136,7 @@ export function getTotalCostModifications(
     ability: AbilityOfKind<"spell" | "activated">,
     startingCost: ManaCost | null,
 ): [ManaCost | null, readonly NonManaCost[], readonly { source: ObjectId; sourceName: string }[]] {
-    const restrictions = getActiveRestrictions(state).get("modifyCost");
+    const restrictions = getActiveRulesModifications(state).get("modifyCost");
     if (!restrictions) return [startingCost, [], []];
     const sourceSnapshot = snapshotObject(state, scope.source);
     const increases: ManaCost[] = [];
@@ -145,18 +145,18 @@ export function getTotalCostModifications(
     const changes: { source: ObjectId; sourceName: string }[] = [];
     let costFloor: number | undefined;
     for (const restriction of restrictions) {
-        if (restriction.restriction.kind !== "modifyCost") continue;
-        if (restriction.restriction.costOf !== ability.kind) continue;
-        if (!restriction.restriction.includeManaAbilities && ability.kind === "activated" && ability.isManaAbility) continue;
+        if (restriction.modification.kind !== "modifyCost") continue;
+        if (restriction.modification.costOf !== ability.kind) continue;
+        if (!restriction.modification.includeManaAbilities && ability.kind === "activated" && ability.isManaAbility) continue;
         if (
-            restrictionAffectsPlayer(state, scope.controller, restriction) &&
-            (!restriction.restriction.what ||
-                (sourceSnapshot && isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.restriction.what))))
+            rulesModAffectsPlayer(state, scope.controller, restriction) &&
+            (!restriction.modification.what ||
+                (sourceSnapshot && isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.what))))
         ) {
-            if (restriction.restriction.increase) increases.push(restriction.restriction.increase);
-            if (restriction.restriction.reduce) reductions.push(restriction.restriction.reduce);
-            if (restriction.restriction.manaCostFloor) costFloor = costFloor ? Math.max(costFloor, restriction.restriction.manaCostFloor) : restriction.restriction.manaCostFloor;
-            if (restriction.restriction.addComponents) additionalCosts.push(...restriction.restriction.addComponents);
+            if (restriction.modification.increase) increases.push(restriction.modification.increase);
+            if (restriction.modification.reduce) reductions.push(restriction.modification.reduce);
+            if (restriction.modification.manaCostFloor) costFloor = costFloor ? Math.max(costFloor, restriction.modification.manaCostFloor) : restriction.modification.manaCostFloor;
+            if (restriction.modification.addComponents) additionalCosts.push(...restriction.modification.addComponents);
             changes.push({ source: restriction.source, sourceName: restriction.sourceName });
         }
     }
@@ -167,25 +167,25 @@ export function getTotalCostModifications(
     return [currentCost, additionalCosts, changes];
 }
 
-export function getActiveRestrictions(state: GameState): RestrictionInfo {
-    let byEffects = restrictionCache.get(state.objects);
+export function getActiveRulesModifications(state: GameState): RulesModInfo {
+    let byEffects = rulesModCache.get(state.objects);
     if (!byEffects) {
         byEffects = new WeakMap();
-        restrictionCache.set(state.objects, byEffects);
+        rulesModCache.set(state.objects, byEffects);
     }
     let result = byEffects.get(state.continuousEffects);
     if (!result) {
-        result = computeRestrictions(state);
+        result = computeRulesMods(state);
         byEffects.set(state.continuousEffects, result);
     }
     return result;
 }
 
-function computeRestrictions(state: GameState): RestrictionInfo {
-    const restrictions: RestrictionInfo = new Map();
+function computeRulesMods(state: GameState): RulesModInfo {
+    const rulesMods: RulesModInfo = new Map();
     state.continuousEffects.forEach((effect) =>
         effect.modifications.filter(isRulesModification).forEach((modification) => {
-            addToMapArray(restrictions, modification.kind, { source: effect.source, sourceName: effect.sourceName, controller: effect.controller, affects: effect.affects, restriction: modification });
+            addToMapArray(rulesMods, modification.kind, { source: effect.source, sourceName: effect.sourceName, controller: effect.controller, affects: effect.affects, modification: modification });
         }),
     );
 
@@ -193,45 +193,45 @@ function computeRestrictions(state: GameState): RestrictionInfo {
         const abilities = getAllAbilities(state, objId);
         abilities.forEach((abilityInfo) => {
             if (abilityInfo.ability.kind === "keyword") {
-                deriveRestrictionFromKeyword(state, restrictions, objId, abilityInfo.ability);
+                deriveRestrictionFromKeyword(state, rulesMods, objId, abilityInfo.ability);
             } else if (abilityInfo.ability.kind === "static") {
                 if (!(abilityInfo.ability.activeZones === "all" || abilityInfo.ability.activeZones.includes("battlefield"))) return;
                 for (const modification of abilityInfo.ability.effect.modifications.filter(isRulesModification)) {
                     const obj = state.objects[objId];
                     if (!obj) return;
-                    addToMapArray(restrictions, modification.kind, {
+                    addToMapArray(rulesMods, modification.kind, {
                         source: objId,
                         sourceName: getCardName(state, objId),
                         controller: obj.controller,
                         affects: abilityInfo.ability.effect.affects,
-                        restriction: modification,
+                        modification: modification,
                     });
                 }
             }
         });
     });
-    return restrictions;
+    return rulesMods;
 }
 
-function deriveRestrictionFromKeyword(state: GameState, restrictions: RestrictionInfo, objId: ObjectId, ability: AbilityOfKind<"keyword">): void {
+function deriveRestrictionFromKeyword(state: GameState, rulesMods: RulesModInfo, objId: ObjectId, ability: AbilityOfKind<"keyword">): void {
     const obj = state.objects[objId];
     if (!obj) return;
     if (ability.keyword === "defender") {
-        addToMapArray(restrictions, "cantAttack", {
+        addToMapArray(rulesMods, "cantAttack", {
             source: objId,
             controller: obj.controller,
             sourceName: getCardName(state, objId),
             affects: { kind: "self" },
-            restriction: { kind: "cantAttack" },
+            modification: { kind: "cantAttack" },
             fromKeyword: "defender",
         });
     } else if (ability.keyword === "flying") {
-        addToMapArray(restrictions, "cantBeBlocked", {
+        addToMapArray(rulesMods, "cantBeBlocked", {
             source: objId,
             controller: obj.controller,
             sourceName: getCardName(state, objId),
             affects: { kind: "self" },
-            restriction: {
+            modification: {
                 kind: "cantBeBlocked",
                 by: {
                     kind: "not",
@@ -247,12 +247,12 @@ function deriveRestrictionFromKeyword(state: GameState, restrictions: Restrictio
             fromKeyword: "flying",
         });
     } else if (ability.keyword === "hexproof") {
-        addToMapArray(restrictions, "cantBeTargeted", {
+        addToMapArray(rulesMods, "cantBeTargeted", {
             source: objId,
             sourceName: getCardName(state, objId),
             controller: obj.controller,
             affects: { kind: "self" },
-            restriction: {
+            modification: {
                 kind: "cantBeTargeted",
                 by: {
                     kind: "controlledBy",
@@ -264,28 +264,28 @@ function deriveRestrictionFromKeyword(state: GameState, restrictions: Restrictio
     }
 }
 
-function restrictionAffectsObject(state: GameState, objId: ObjectId, restriction: RestrictionData): boolean {
-    switch (restriction.affects.kind) {
+export function rulesModAffectsObject(state: GameState, objId: ObjectId, modification: RulesModData): boolean {
+    switch (modification.affects.kind) {
         case "self":
-            return restriction.source === objId;
+            return modification.source === objId;
         case "objects":
-            return restriction.affects.ids.includes(objId);
+            return modification.affects.ids.includes(objId);
         case "matchingObjects": {
             const obj = state.objects[objId];
             if (!obj) return false;
-            if (restriction.affects.zones && !restriction.affects.zones.includes(obj.zone)) return false;
+            if (modification.affects.zones && !modification.affects.zones.includes(obj.zone)) return false;
             const snapshot = snapshotObject(state, objId);
             if (!snapshot) return false;
-            return isTrue(evalObjectPredicate({ source: restriction.source, controller: restriction.controller, bindings: {} }, snapshot, restriction.affects.filter));
+            return isTrue(evalObjectPredicate({ source: modification.source, controller: modification.controller, bindings: {} }, snapshot, modification.affects.filter));
         }
         case "matchingPlayers":
             return false;
         default:
-            return assertNever(restriction.affects);
+            return assertNever(modification.affects);
     }
 }
 
-function restrictionAffectsPlayer(state: GameState, player: PlayerId, restriction: RestrictionData): boolean {
-    if (restriction.affects.kind !== "matchingPlayers") return false;
-    return isTrue(evalPlayerPredicate(state, { source: restriction.source, controller: restriction.controller, bindings: {} }, player, restriction.affects.filter));
+export function rulesModAffectsPlayer(state: GameState, player: PlayerId, modification: RulesModData): boolean {
+    if (modification.affects.kind !== "matchingPlayers") return false;
+    return isTrue(evalPlayerPredicate(state, { source: modification.source, controller: modification.controller, bindings: {} }, player, modification.affects.filter));
 }
