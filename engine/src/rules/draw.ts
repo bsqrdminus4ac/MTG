@@ -26,8 +26,9 @@ export function drawCard(state: GameState, player: PlayerId): { state: GameState
             events: [],
         };
     }
-    const moved = changeZone(state, top, "hand");
+    const moved = changeZone(state, top, "hand", { kind: "draw" });
     if (!moved) return { state, events: [] };
+    if (moved.destination !== "hand") return { state: moved.state, events: moved.events };
     return {
         state: moved.state,
         events: [...moved.events, { type: "cardDrawn", player, card: moved.newId, cardName: getCardName(moved.state, moved.newId) }],

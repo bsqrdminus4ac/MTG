@@ -50,7 +50,7 @@ export function discardCard(state: GameState, card: ObjectId, cause?: string): A
     const obj = state.objects[card];
     if (!obj || obj.zone !== "hand") return fail("Card to discard was not in that player's hand");
     const cardName = getCardName(state, card);
-    const moveResult = changeZone(state, card, "graveyard");
+    const moveResult = changeZone(state, card, "graveyard", { kind: "discard" });
     if (!moveResult) return fail("Unable to move card from hand to graveyard");
     const discardEvent: GameEvent = cause ? { type: "cardDiscarded", player: obj.owner, card, cardName, cause } : { type: "cardDiscarded", player: obj.owner, card, cardName };
     return ok(moveResult.state, [discardEvent, ...moveResult.events]);
@@ -94,7 +94,7 @@ export function destroyPermanent(state: GameState, target: ObjectId, source: Obj
     if (obj.zone !== "battlefield") return ok(state, []);
     if (hasKeyword(state, target, "indestructible")) return ok(state, []); // Consider adding "effect prevented" event
     const targetName = getCardName(state, target);
-    const result = changeZone(state, target, "graveyard");
+    const result = changeZone(state, target, "graveyard", { kind: "destroy" });
     if (!result) return ok(state, []);
     const event: GameEvent = { type: "permanentDestroyed", object: target, cardName: targetName, sourceName: sourceDescription ?? source.chars.name };
     return ok(result.state, [event, ...result.events]);
@@ -106,7 +106,7 @@ export function sacrificePermanent(state: GameState, target: ObjectId, source: O
     if (obj.zone !== "battlefield") return ok(state, []);
     if (obj.controller !== source.controller) return ok(state, []); // Object no longer controlled by ability owner
     const targetName = getCardName(state, target);
-    const result = changeZone(state, target, "graveyard");
+    const result = changeZone(state, target, "graveyard", { kind: "sacrifice" });
     if (!result) return ok(state, []);
     const event: GameEvent = { type: "permanentSacrificed", object: target, cardName: targetName, sourceName: sourceDescription ?? source.chars.name };
     return ok(result.state, [event, ...result.events]);

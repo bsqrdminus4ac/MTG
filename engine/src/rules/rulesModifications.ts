@@ -1,21 +1,28 @@
 import { isTrue } from "../core/result";
 import { addToMapArray, assertNever } from "../core/util";
-import type { AbilityOfKind } from "../model/abilities";
+import type { AbilityOfKind, AbilityRef } from "../model/abilities";
 import { getAllAbilities, getCardName, snapshotObject } from "../model/characteristics";
 import { isRulesModification, type ObjectMatch, type PlayerMatch, type RulesModification } from "../model/continuous";
 import type { NonManaCost } from "../model/costs";
 import { evalObjectPredicate, evalPlayerPredicate } from "../model/evalPredicates";
-import type { ObjectId, PlayerId } from "../model/ids";
+import type { EffectId, ObjectId, PlayerId, RulesModKey, Timestamp } from "../model/ids";
+import { refKey, storedKey } from "../model/layers";
 import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/mana";
 import type { AttackableTarget, EvalScope, GameState } from "../model/state";
 import type { Keyword } from "../model/vocabulary";
 
+export const rulesModStoredKey = (id: EffectId, modIndex: number) => `${storedKey(id)}#${modIndex}` as RulesModKey;
+export const rulesModRefKey = (source: ObjectId, ref: AbilityRef, modIndex: number): RulesModKey => `${refKey(source, ref)}#${modIndex}` as RulesModKey;
+
 export type RulesModData = {
+    key: RulesModKey;
     source: ObjectId;
     sourceName: string;
     controller: PlayerId;
     affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
     modification: RulesModification;
+    modIndex: number;
+    timestamp: Timestamp;
     fromKeyword?: Keyword;
 };
 
@@ -184,8 +191,18 @@ export function getActiveRulesModifications(state: GameState): RulesModInfo {
 function computeRulesMods(state: GameState): RulesModInfo {
     const rulesMods: RulesModInfo = new Map();
     state.continuousEffects.forEach((effect) =>
-        effect.modifications.filter(isRulesModification).forEach((modification) => {
-            addToMapArray(rulesMods, modification.kind, { source: effect.source, sourceName: effect.sourceName, controller: effect.controller, affects: effect.affects, modification: modification });
+        effect.modifications.forEach((modification, i) => {
+            if (!isRulesModification(modification)) return;
+            addToMapArray(rulesMods, modification.kind, {
+                key: rulesModStoredKey(effect.id, i),
+                source: effect.source,
+                sourceName: effect.sourceName,
+                controller: effect.controller,
+                affects: effect.affects,
+                modification: modification,
+                modIndex: i,
+                timestamp: effect.timestamp,
+            });
         }),
     );
 
@@ -193,18 +210,22 @@ function computeRulesMods(state: GameState): RulesModInfo {
         const abilities = getAllAbilities(state, objId);
         abilities.forEach((abilityInfo) => {
             if (abilityInfo.ability.kind === "keyword") {
-                deriveRestrictionFromKeyword(state, rulesMods, objId, abilityInfo.ability);
+                deriveRestrictionFromKeyword(state, rulesMods, objId, abilityInfo.ability, abilityInfo.ref);
             } else if (abilityInfo.ability.kind === "static") {
                 if (!(abilityInfo.ability.activeZones === "all" || abilityInfo.ability.activeZones.includes("battlefield"))) return;
-                for (const modification of abilityInfo.ability.effect.modifications.filter(isRulesModification)) {
+                for (const [i, modification] of abilityInfo.ability.effect.modifications.entries()) {
+                    if (!isRulesModification(modification)) continue;
                     const obj = state.objects[objId];
                     if (!obj) return;
                     addToMapArray(rulesMods, modification.kind, {
+                        key: rulesModRefKey(objId, abilityInfo.ref, i),
                         source: objId,
                         sourceName: getCardName(state, objId),
                         controller: obj.controller,
                         affects: abilityInfo.ability.effect.affects,
                         modification: modification,
+                        modIndex: i,
+                        timestamp: obj.timestamp,
                     });
                 }
             }
@@ -213,20 +234,24 @@ function computeRulesMods(state: GameState): RulesModInfo {
     return rulesMods;
 }
 
-function deriveRestrictionFromKeyword(state: GameState, rulesMods: RulesModInfo, objId: ObjectId, ability: AbilityOfKind<"keyword">): void {
+function deriveRestrictionFromKeyword(state: GameState, rulesMods: RulesModInfo, objId: ObjectId, ability: AbilityOfKind<"keyword">, ref: AbilityRef): void {
     const obj = state.objects[objId];
     if (!obj) return;
     if (ability.keyword === "defender") {
         addToMapArray(rulesMods, "cantAttack", {
+            key: rulesModRefKey(objId, ref, 0),
             source: objId,
             controller: obj.controller,
             sourceName: getCardName(state, objId),
             affects: { kind: "self" },
             modification: { kind: "cantAttack" },
+            modIndex: 0,
             fromKeyword: "defender",
+            timestamp: obj.timestamp,
         });
     } else if (ability.keyword === "flying") {
         addToMapArray(rulesMods, "cantBeBlocked", {
+            key: rulesModRefKey(objId, ref, 0),
             source: objId,
             controller: obj.controller,
             sourceName: getCardName(state, objId),
@@ -244,10 +269,13 @@ function deriveRestrictionFromKeyword(state: GameState, rulesMods: RulesModInfo,
                     },
                 },
             },
+            modIndex: 0,
             fromKeyword: "flying",
+            timestamp: obj.timestamp,
         });
     } else if (ability.keyword === "hexproof") {
         addToMapArray(rulesMods, "cantBeTargeted", {
+            key: rulesModRefKey(objId, ref, 0),
             source: objId,
             sourceName: getCardName(state, objId),
             controller: obj.controller,
@@ -259,7 +287,9 @@ function deriveRestrictionFromKeyword(state: GameState, rulesMods: RulesModInfo,
                     who: "opponent",
                 },
             },
+            modIndex: 0,
             fromKeyword: "hexproof",
+            timestamp: obj.timestamp,
         });
     }
 }

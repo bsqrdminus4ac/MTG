@@ -279,6 +279,36 @@ describe("text describers", () => {
         ).toBe(`Continuous effect expired: get +3/+3 on an object that is a creature — from Forest (timestamp ${source.timestamp}, while its source remains on the battlefield)`);
     });
 
+    test("describes replacement applied and prevented events", () => {
+        const state = newDemoGame();
+        const forestObject = Object.values(state.objects).find((object) => object.definitionId === forest.id);
+        if (!forestObject) throw new Error("Expected a Forest in the demo game");
+
+        expect(
+            describeEvent(state, {
+                type: "replacementApplied",
+                event: { kind: "zoneChange", object: forestObject.id, from: "battlefield", to: "graveyard", cause: { kind: "destroy" } },
+                replacement: {
+                    kind: "replace",
+                    when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
+                    action: { kind: "changeDestination", to: "exile" },
+                },
+                source: forestObject.id,
+                sourceName: "Rest in Peace",
+            }),
+        ).toBe(`Replacement effect from Rest in Peace applies to Forest (#${forestObject.id}) moving from battlefield to graveyard: change the destination to exile`);
+
+        expect(
+            describeEvent(state, {
+                type: "replacementPrevented",
+                event: { kind: "draw", player: ALICE },
+                replacement: { kind: "replace", when: { kind: "drawCard" }, action: { kind: "prevent" } },
+                source: forestObject.id,
+                sourceName: "Thoughtleech",
+            }),
+        ).toBe("Replacement effect from Thoughtleech prevents Alice drawing a card");
+    });
+
     test("ability text is read from the authored text", () => {
         expect(
             abilityText(

@@ -31,8 +31,8 @@ export function beginSpellCast(state: GameState, player: PlayerId, card: ObjectI
     if (!spell) return fail("This card has no spell abilities to cast");
     targetSpecs = new Array(spell.targets.length).fill(false);
 
-    const moveResult = changeZone(state, card, "stack");
-    if (!moveResult) return fail("Unable to move the spell to the stack");
+    const moveResult = changeZone(state, card, "stack", { kind: "cast" });
+    if (!moveResult || moveResult.destination !== "stack") return fail("Unable to move the spell to the stack");
 
     let castingState: GameState = {
         ...moveResult.state,

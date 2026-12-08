@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { submitAnswer } from "../../src/engine";
-import { executeEffect, resolvePlayers, type StepResult } from "../../src/flow/effects";
+import { executeEffect, type StepResult } from "../../src/flow/effects";
 import { beginResolution, handleResolutionDecision, runResolution } from "../../src/flow/resolution";
 import { onEnterStep } from "../../src/flow/turn";
 import type { AbilityOfKind } from "../../src/model/abilities";
@@ -11,6 +11,7 @@ import { cardDefId, nextID, playerId, type CardDefId, type ObjectId, type StackI
 import type { GameState, Target } from "../../src/model/state";
 import { moveObject } from "../../src/model/zones";
 import { resolveAmount } from "../../src/rules/conditions";
+import { resolvePlayers } from "../../src/rules/effects";
 import { damageObject, damagePlayer } from "../../src/rules/primitives";
 import { createGame } from "../../src/setup";
 

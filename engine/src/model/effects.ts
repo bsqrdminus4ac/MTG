@@ -53,7 +53,7 @@ type ControlFlowEffect =
     | Readonly<{ kind: "forEach"; over: EffectTarget; as: string; body: readonly Effect[] }>
     | Readonly<{ kind: "askYesNo"; who: EffectTarget; prompt: string; bindAs: string }>;
 
-type PrimitiveEffect =
+export type PrimitiveEffect =
     | Readonly<{ kind: "draw"; who: EffectTarget; count: Amount }>
     | Readonly<{ kind: "damage"; to: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "gainLife"; who: EffectTarget; amount: Amount }>
@@ -63,10 +63,24 @@ type PrimitiveEffect =
     | Readonly<{ kind: "discard"; cards: BindingRef }>
     | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>;
 
+export const primitiveEffectKinds = {
+    draw: true,
+    damage: true,
+    gainLife: true,
+    loseLife: true,
+    destroy: true,
+    addMana: true,
+    discard: true,
+    applyContinuousEffect: true,
+} satisfies Record<PrimitiveEffect["kind"], unknown>;
+
 // Internal, not for card authors
 type InternalEffect = Readonly<{ kind: "setBinding"; bindAs: string; value: Binding }>;
 
 export type Effect = ControlFlowEffect | PrimitiveEffect | InternalEffect;
+
+export const isPrimitiveEffect = (effect: Effect): effect is PrimitiveEffect => Object.hasOwn(primitiveEffectKinds, effect.kind);
+
 
 export function abilityText(ability: Ability, sourceName: string): string {
     if (ability.kind === "keyword") {

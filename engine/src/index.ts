@@ -14,7 +14,7 @@ export * from "./model/ids";
 export * from "./model/layers";
 export * from "./model/mana";
 export * from "./model/predicates";
-export * from "./model/replacements";
+export * from "./model/replacement";
 export * from "./model/state";
 export * from "./model/vocabulary";
 export * from "./model/zones";

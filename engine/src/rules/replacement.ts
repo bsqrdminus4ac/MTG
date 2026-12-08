@@ -4,19 +4,18 @@ import { getAllAbilities, getCardName, snapshotObject } from "../model/character
 import { evalProposedEventPredicate } from "../model/evalPredicates";
 import type { ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
-import type { ReplacementModification } from "../model/replacements";
 import type { GameState, ObjectSnapshot } from "../model/state";
 import { previewEntering } from "../model/zones";
-import { getActiveRulesModifications, rulesModAffectsObject, rulesModAffectsPlayer, type RulesModData } from "./rulesModifications";
+import { getActiveRulesModifications, rulesModAffectsObject, rulesModAffectsPlayer, rulesModRefKey, type RulesModData } from "./rulesModifications";
 
 export function getActiveReplacements(state: GameState): RulesModData[] | undefined {
     return getActiveRulesModifications(state).get("replace");
 }
 
-export function replacementsAffectingEvent(state: GameState, event: ProposedEvent): ReplacementModification[] {
+export function replacementsAffectingEvent(state: GameState, event: ProposedEvent): RulesModData[] {
     const affectedId = affectedOf(event);
     if (!affectedId) return [];
-    
+
     let allReplacements = getActiveReplacements(state) ?? [];
 
     // For zone change events, we also need to check the abilities of the object being moved, since those can create replacement effects for themselves that are not yet part of the global rules modifications (since they are not on the battlefield yet).
@@ -26,30 +25,33 @@ export function replacementsAffectingEvent(state: GameState, event: ProposedEven
         for (const ability of objAbilities) {
             if (ability.ability.kind !== "static") continue;
             if (ability.ability.effect.affects.kind !== "self") continue;
-            for (const modification of ability.ability.effect.modifications) {
+            for (const [i, modification] of ability.ability.effect.modifications.entries()) {
                 if (modification.kind === "replace") {
                     const obj = state.objects[objId];
                     if (!obj) continue;
                     allReplacements.push({
+                        key: rulesModRefKey(objId, ability.ref, i),
                         source: objId,
                         sourceName: getCardName(state, objId),
                         controller: obj.controller,
                         affects: ability.ability.effect.affects,
-                        modification
+                        modification,
+                        modIndex: i,
+                        timestamp: obj.timestamp,
                     });
                 }
             }
         }
     }
 
-    const affecting: ReplacementModification[] = [];
-           
+    const affecting: RulesModData[] = [];
+
     for (const modData of allReplacements) {
         if (modData.modification.kind !== "replace") continue;
         if ((affectedId.kind === "object" && rulesModAffectsObject(state, affectedId.id, modData)) || (affectedId.kind === "player" && rulesModAffectsPlayer(state, affectedId.id, modData))) {
             const scope = { source: modData.source, controller: modData.controller, bindings: {} };
             if (isTrue(evalProposedEventPredicate(state, scope, event, modData.modification.when))) {
-                affecting.push(modData.modification);
+                affecting.push(modData);
             }
         }
     }

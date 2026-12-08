@@ -30,6 +30,7 @@ import {
     type ObjectId,
     type ObjectPredicate,
     type PlayerPredicate,
+    type ProposedEvent,
     type ProposedEventPredicate,
     type StackId,
     type StaticEffect,
@@ -821,6 +822,10 @@ export function describeEvent(state: GameState, e: GameEvent): string {
           return `${e.entryName} (stack entry #${e.id}) resolves`;
       case "stackEntryFizzles":
           return `${e.entryName} (stack entry #${e.id}) fizzles due to lack of targets`;
+      case "replacementApplied":
+          return `Replacement effect from ${e.sourceName} applies to ${describeProposedEvent(state, e.event)}: ${describeReplacementAction(e.replacement.action)}`;
+      case "replacementPrevented":
+          return `Replacement effect from ${e.sourceName} prevents ${describeProposedEvent(state, e.event)}`;
 
       // Attacks
       case "attackDeclared":
@@ -840,6 +845,17 @@ export function describeEvent(state: GameState, e: GameEvent): string {
       default:
           return unreachable(e);
   }
+}
+
+function describeProposedEvent(state: GameState, event: ProposedEvent): string {
+    switch (event.kind) {
+        case "zoneChange":
+            return `${nameOf(state, event.object, true)} moving from ${event.from} to ${event.to}`;
+        case "draw":
+            return `${event.player} drawing a card`;
+        default:
+            return unreachable(event);
+    }
 }
 
 // ---------------------------------------------------------------------------

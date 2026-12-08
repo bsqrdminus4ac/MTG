@@ -1,5 +1,5 @@
 import { type ApplyResult, ok } from "../core/result";
-import { assertNever, withEntry, without } from "../core/util";
+import { assertNever, omitUndefined, withEntry, without } from "../core/util";
 import { snapshotObject } from "./characteristics";
 import type { ContinuousEffect } from "./continuous";
 import type { GameEvent } from "./events";
@@ -47,14 +47,14 @@ export interface MoveResult {
  * Moves an object to another zone. Per CR 400.7 it becomes a brand-new object:
  * new id, fresh timestamp, and no memory of damage, counters, or tapped status.
  */
-export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: ObjectSnapshot): MoveResult | null {
+export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: ObjectSnapshot, entersWith?: EnteringState, inputEvents?: readonly GameEvent[]): MoveResult | null {
     const obj = state.objects[id];
     if (!obj) return null;
     const before = obj.zone === "battlefield" || obj.zone === "graveyard" ? snapshot || snapshotObject(state, id) : undefined;
     const [objectState, newId] = nextID<ObjectId>(state);
     const [timeState, timestamp] = nextID<Timestamp>(objectState);
     let next = timeState;
-    const moved: GameObject = {
+    let moved: GameObject = {
         ...obj,
         id: newId,
         zone: to,
@@ -65,6 +65,9 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: 
         counters: {},
         turnEnteredZone: next.turn.number,
     };
+    if (to === "battlefield" && entersWith) {
+        moved = { ...moved, ...omitUndefined(entersWith) };
+    }
     const events: GameEvent[] = [];
 
     next = updateZone(next, obj.owner, obj.zone, (list) => list.filter((x) => x !== id));
@@ -87,6 +90,7 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: 
         destination: to,
         enteredBattlefieldSnapshot: after,
         events: [
+            ...(inputEvents ?? []),
             {
                 type: "cardMoved",
                 from: obj.zone,

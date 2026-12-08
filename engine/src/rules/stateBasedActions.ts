@@ -113,7 +113,7 @@ function checkFor0Toughness(state: GameState): ApplyResult {
     }
     for (const snapshot of idsToMove) {
         // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
-        const result = changeZone(currentState, snapshot.id, "graveyard", snapshot);
+        const result = changeZone(currentState, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroToughness" }, snapshot);
         if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
         currentState = result.state;
         events.push(...result.events);
@@ -136,7 +136,7 @@ function checkForLethalDamage(state: GameState): ApplyResult {
     }
     for (const snapshot of idsToMove) {
         // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
-        const result = changeZone(currentState, snapshot.id, "graveyard", snapshot);
+        const result = changeZone(currentState, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "lethalDamage" }, snapshot);
         if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
         currentState = result.state;
         events.push(...result.events);
@@ -161,7 +161,7 @@ function checkFor0Loyalty(state: GameState): ApplyResult {
     }
     for (const snapshot of idsToMove) {
         // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
-        const result = changeZone(currentState, snapshot.id, "graveyard", snapshot);
+        const result = changeZone(currentState, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroLoyalty" }, snapshot);
         if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
         currentState = result.state;
         events.push(...result.events);

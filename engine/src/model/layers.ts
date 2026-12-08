@@ -4,12 +4,11 @@ import type { Ability, AbilityRef, GrantOrigin } from "./abilities";
 import type { Characteristics } from "./cardDefinition";
 import { isCharacteristicMod, LAYER_OF, LAYER_ORDER, type CharacteristicModification, type Duration, type Layer, type Modification, type ObjectMatch, type PlayerMatch } from "./continuous";
 import { evalObjectPredicate } from "./evalPredicates";
-import type { Brand, EffectId, ObjectId, PlayerId, Timestamp } from "./ids";
+import type { EffectId, EffectKey, ObjectId, PlayerId, Timestamp } from "./ids";
 import { getAllObjectsInZone, type EvalScope, type GameState, type ObjectSnapshot } from "./state";
 import type { Keyword } from "./vocabulary";
 
-type EffectKey = Brand<string, "EffectKey">;
-const storedKey = (id: EffectId) => `s:${id}` as EffectKey;
+export const storedKey = (id: EffectId) => `s:${id}` as EffectKey;
 const staticKey = (source: ObjectId, printedIndex: number) => `d:${source}:${printedIndex}` as EffectKey;
 export const refKey = (source: ObjectId, ref: AbilityRef): EffectKey =>
     ref.kind === "printed"

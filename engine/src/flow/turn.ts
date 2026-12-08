@@ -112,7 +112,7 @@ export function finishDiscard(state: GameState, chosen: readonly Choice[]): Appl
     const out: GameEvent[] = [];
     for (const choice of chosen) {
         if (choice.value.kind !== "object") return fail("Unexpected choice");
-        const moved = changeZone(next, choice.value.id, "graveyard");
+        const moved = changeZone(next, choice.value.id, "graveyard", { kind: "discard" });
         if (!moved) return fail("That card is gone");
         next = moved.state;
         out.push(...moved.events);

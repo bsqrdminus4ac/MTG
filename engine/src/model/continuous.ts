@@ -4,7 +4,7 @@ import type { EffectTarget } from "./effects";
 import type { EffectId, ObjectId, PlayerId, Timestamp } from "./ids";
 import type { Color, ManaCost } from "./mana";
 import type { ObjectPredicate, PlayerPredicate } from "./predicates";
-import type { ReplacementModification } from "./replacements";
+import type { ReplacementModification } from "./replacement";
 import type { CardType, Keyword, Zone } from "./vocabulary";
 
 export type Layer =

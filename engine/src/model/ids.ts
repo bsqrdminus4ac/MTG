@@ -18,6 +18,9 @@ export type Timestamp = Brand<number, "Timestamp">;
 export type TriggerId = Brand<number, "TriggerId">;
 export type EffectId = Brand<number, "EffectId">;
 
+export type EffectKey = Brand<string, "EffectKey">;
+export type RulesModKey = Brand<string, "RulesModKey">;
+
 export const playerId = (s: string): PlayerId => s as PlayerId;
 export const cardDefId = (s: string): CardDefId => s as CardDefId;
 

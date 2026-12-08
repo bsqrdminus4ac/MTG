@@ -1,7 +1,8 @@
 import type { ContinuousEffect } from "./continuous";
-import { type ObjectId, type PlayerId, type StackId } from "./ids";
+import { type ObjectId, type PlayerId, type RulesModKey, type StackId } from "./ids";
 import type { ManaType } from "./mana";
-import type { AttackableTarget, ObjectSnapshot, Target } from "./state";
+import type { ReplacementModification } from "./replacement";
+import type { AttackableTarget, Bindings, ObjectSnapshot, Target } from "./state";
 import type { Step, Zone } from "./vocabulary";
 import type { EnteringState } from "./zones";
 
@@ -48,8 +49,7 @@ type StackEvent =
     | Readonly<{ type: "abilityActivated"; player: PlayerId; abilitySourceLki: ObjectSnapshot; description: string; targets: readonly Target[] }>
     | Readonly<{ type: "abilityActivateCancelled"; player: PlayerId; abilitySource: ObjectId; sourceName: string; description: string }>
     | Readonly<{ type: "abilityTriggered"; player: PlayerId; abilitySourceLki: ObjectSnapshot; description: string; targets: readonly Target[] }>
-    | Readonly<{ type: "stackEntryResolved"; id: StackId; entryName: string }>
-    | Readonly<{ type: "stackEntryFizzles"; id: StackId; entryName: string; reason: "lackOfTargets" | "interveningIf" }>;
+    | Readonly<{ type: "stackEntryResolved"; id: StackId; entryName: string }>;
 
 type CombatEvent =
     | Readonly<{ type: "attackDeclared"; player: PlayerId; attackerLki: ObjectSnapshot; target: AttackableTarget; targetLki?: ObjectSnapshot; targetName?: string }>
@@ -57,11 +57,17 @@ type CombatEvent =
     | Readonly<{ type: "blockDeclared"; player: PlayerId; blockerLki: ObjectSnapshot; attackerLki: ObjectSnapshot }>
     | Readonly<{ type: "blocksCancelled"; player: PlayerId }>;
 
+type RulesEvent =
+    | Readonly<{ type: "replacementApplied"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string }>
+    | Readonly<{ type: "replacementPrevented"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string }>
+    | Readonly<{ type: "stackEntryFizzles"; id: StackId; entryName: string; reason: "lackOfTargets" | "interveningIf" }>;
+
+
 /**
  * Facts about what just happened. The engine returns these alongside the new state.
  * They drive the UI log, replays, and (later) triggered abilities.
  */
-export type GameEvent = StepEvent | PlayerEvent | ObjectEvent | StackEvent | CombatEvent | WinLossEvent;
+export type GameEvent = StepEvent | PlayerEvent | ObjectEvent | StackEvent | CombatEvent | WinLossEvent | RulesEvent;
 
 export type EventOfType<K extends GameEvent["type"]> = Extract<GameEvent, { type: K }>;
 
@@ -101,8 +107,9 @@ export type ZoneChangeCause =
     | { kind: "stateBasedAction"; check: "zeroToughness" | "lethalDamage" | "zeroLoyalty" }
     | { kind: "effect" };               // generic put/exile/return by an effect, for later
 
-export type ProposedEvent =
-    | { kind: "zoneChange"; object: ObjectId; from: Zone; to: Zone; cause: ZoneChangeCause; enteringWith?: EnteringState; source?: ObjectSnapshot }
-    | { kind: "draw"; player: PlayerId; source?: ObjectSnapshot };
+export type ProposedEvent = { appliedReplacements?: RulesModKey[] } & (
+    | { kind: "zoneChange"; object: ObjectId; from: Zone; to: Zone; cause: ZoneChangeCause; enteringWith?: EnteringState; source?: ObjectSnapshot; bindings?: Bindings }
+    | { kind: "draw"; player: PlayerId; source?: ObjectSnapshot }
+);
 
 //#endregion

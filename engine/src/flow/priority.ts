@@ -159,7 +159,7 @@ export function playLand(state: GameState, player: PlayerId, card: ObjectId): Ap
     if (!getCharacteristics(state, card)?.types.includes("Land")) return fail("That card isn't a land");
     if (!canPlayLand(state, player)) return fail("You can't play a land right now");
 
-    const moved = changeZone(state, card, "battlefield");
+    const moved = changeZone(state, card, "battlefield", { kind: "playLand" });
     if (!moved) return fail("That card is gone");
 
     const p = moved.state.players[player];

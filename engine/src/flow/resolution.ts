@@ -46,7 +46,7 @@ export function beginResolution(state: GameState): ApplyResult {
     if (fizzleReason) {
         const entryName: string = getEntryName(next, entry);
         if (entry.kind === "spell") {
-            const moved = changeZone(next, entry.source, "graveyard");
+            const moved = changeZone(next, entry.source, "graveyard", { kind: "resolution" });
             if (!moved) return fail("Unable to move fizzled spell to its owner's graveyard");
             return givePriorityToActivePlayer(moved.state, [{ type: "stackEntryFizzles", id: entry.id, entryName, reason: fizzleReason }, ...moved.events]);
         } else {
@@ -119,7 +119,7 @@ export function finishResolution(state: GameState, events: readonly GameEvent[])
         if (!chars) return fail("Unable to identify characteristics of resolving spell");
         out.push({ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) });
         const dest: Zone = chars.types.some((t) => isPermanentType(t)) ? "battlefield" : "graveyard";
-        const moved = changeZone(currentState, resolving.entry.source, dest);
+        const moved = changeZone(currentState, resolving.entry.source, dest, { kind: "resolution" });
         if (moved) {
             currentState = moved.state;
             out.push(...moved.events);
