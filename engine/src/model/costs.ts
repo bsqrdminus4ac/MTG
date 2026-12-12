@@ -1,4 +1,5 @@
 import type { Amount } from "./effects";
+import type { ObjectId } from "./ids";
 import type { ManaCost } from "./mana";
 import type { ObjectPredicate } from "./predicates";
 
@@ -26,3 +27,9 @@ export type ResolvedCost = readonly ResolvedCostComponent[];
 export const costHasChoice = (cost: CostComponentOf<any>["kind"]) => {
     return cost === "discard" || cost === "sacrifice";
 };
+
+export type TotalCost = Readonly<{
+    mana: ManaCost | null;
+    components: ResolvedCost;
+    changes: readonly { source: ObjectId; sourceName: string }[]; // which effects altered it
+}>;

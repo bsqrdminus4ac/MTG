@@ -35,7 +35,7 @@ function game() {
 describe("card movement snapshots", () => {
     test("moving a battlefield creature includes its before snapshot", () => {
         const initial = game();
-        const entered = moveObject(initial, initial.players[alice]!.library[0]!, "battlefield")!;
+        const entered = moveObject(initial, initial.players[alice]!.library[0]!, "battlefield", { kind: "effect" })!;
         const before = entered.state.objects[entered.newId]!;
         const [effectState, effect] = makeContinuousEffect(entered.state, {
             source: entered.newId,
@@ -54,7 +54,7 @@ describe("card movement snapshots", () => {
             continuousEffects: [effect],
         };
         const expectedLki = snapshotObject(battlefield, entered.newId);
-        const moved = moveObject(battlefield, entered.newId, "graveyard")!;
+        const moved = moveObject(battlefield, entered.newId, "graveyard", { kind: "effect" })!;
 
         expect(moved.events[0]).toMatchObject({
             type: "cardMoved",
@@ -68,7 +68,7 @@ describe("card movement snapshots", () => {
 
     test("moving a card onto the battlefield includes its after snapshot", () => {
         const initial = game();
-        const entered = moveObject(initial, initial.players[alice]!.library[0]!, "battlefield")!;
+        const entered = moveObject(initial, initial.players[alice]!.library[0]!, "battlefield", { kind: "effect" })!;
         const event = entered.events[0];
 
         expect(event).toMatchObject({
@@ -91,10 +91,10 @@ describe("card movement snapshots", () => {
     ] as const)("moving a card from %s has no LKI", (from, to) => {
         const initial = game();
         const firstCard = initial.players[alice]!.library[0]!;
-        const inHand = from === "hand" ? moveObject(initial, firstCard, "hand")! : undefined;
+        const inHand = from === "hand" ? moveObject(initial, firstCard, "hand", { kind: "effect" })! : undefined;
         const state = inHand?.state ?? initial;
         const card = inHand?.newId ?? firstCard;
-        const moved = moveObject(state, card, to)!;
+        const moved = moveObject(state, card, to, { kind: "effect" })!;
 
         expect(moved.events[0]).toMatchObject({ type: "cardMoved", from, to });
         if (moved.events[0]?.type !== "cardMoved") throw new Error("Expected a cardMoved event");

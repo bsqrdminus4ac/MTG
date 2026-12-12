@@ -14,6 +14,7 @@ import {
 } from "./flow/combat";
 import { applyManaCostChoiceDecision, cancelManaAbility, handleManaAbilityDecision } from "./flow/manaAbilities";
 import { passPriority, playLand } from "./flow/priority";
+import { applyReplacementDecision, handleReplacementResolutionDecision } from "./flow/replacement";
 import { handleResolutionDecision } from "./flow/resolution";
 import { applyTriggerOrderingDecision, applyTriggerTargetingDecision } from "./flow/triggers";
 import { finishDiscard } from "./flow/turn";
@@ -157,6 +158,11 @@ function resume(state: GameState, then: Continuation, player: PlayerId, answer: 
         case "cancelManaAbility":
             if (answer.kind !== "cancel") return fail("Expected a cancel answer");
             return cancelManaAbility(state);
+        case "chooseReplacementEffect":
+            if (answer.kind !== "choose") return fail("Extpected a selection");
+            return applyReplacementDecision(state, answer.chosen);
+        case "resolveReplacementEffect":
+            return handleReplacementResolutionDecision(state, then.bindAs, answer);
         default:
             return assertNever(then); // narrows to never once every continuation kind has a case
     }

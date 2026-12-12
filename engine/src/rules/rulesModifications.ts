@@ -2,29 +2,16 @@ import { isTrue } from "../core/result";
 import { addToMapArray, assertNever } from "../core/util";
 import type { AbilityOfKind, AbilityRef } from "../model/abilities";
 import { getAllAbilities, getCardName, snapshotObject } from "../model/characteristics";
-import { isRulesModification, type ObjectMatch, type PlayerMatch, type RulesModification } from "../model/continuous";
+import { isRulesModification, type RulesModData, type RulesModification } from "../model/continuous";
 import type { NonManaCost } from "../model/costs";
 import { evalObjectPredicate, evalPlayerPredicate } from "../model/evalPredicates";
-import type { EffectId, ObjectId, PlayerId, RulesModKey, Timestamp } from "../model/ids";
+import type { EffectId, ObjectId, PlayerId, RulesModKey } from "../model/ids";
 import { refKey, storedKey } from "../model/layers";
 import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/mana";
 import type { AttackableTarget, EvalScope, GameState } from "../model/state";
-import type { Keyword } from "../model/vocabulary";
 
 export const rulesModStoredKey = (id: EffectId, modIndex: number) => `${storedKey(id)}#${modIndex}` as RulesModKey;
 export const rulesModRefKey = (source: ObjectId, ref: AbilityRef, modIndex: number): RulesModKey => `${refKey(source, ref)}#${modIndex}` as RulesModKey;
-
-export type RulesModData = {
-    key: RulesModKey;
-    source: ObjectId;
-    sourceName: string;
-    controller: PlayerId;
-    affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
-    modification: RulesModification;
-    modIndex: number;
-    timestamp: Timestamp;
-    fromKeyword?: Keyword;
-};
 
 export type RulesModInfo = Map<RulesModification["kind"], RulesModData[]>;
 
@@ -289,6 +276,23 @@ function deriveRestrictionFromKeyword(state: GameState, rulesMods: RulesModInfo,
             },
             modIndex: 0,
             fromKeyword: "hexproof",
+            timestamp: obj.timestamp,
+        });
+    } else if (ability.keyword === "indestructible") {
+        addToMapArray(rulesMods, "replace", {
+            key: rulesModRefKey(objId, ref, 0),
+            source: objId,
+            sourceName: getCardName(state, objId),
+            controller: obj.controller,
+            affects: { kind: "self" },
+            modification: {
+                kind: "replace",
+                when: { kind: "zoneChange", cause: ["destroy"] },
+                action: { kind: "skip" },
+                description: "Indestructible",
+            },
+            modIndex: 0,
+            fromKeyword: "indestructible",
             timestamp: obj.timestamp,
         });
     }

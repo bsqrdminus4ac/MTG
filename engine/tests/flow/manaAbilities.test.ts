@@ -4,9 +4,8 @@ import { activateManaAbility, couldHaveManaToPayCost } from "../../src/flow/mana
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { cardDefId, playerId } from "../../src/model/ids";
-import { moveObject } from "../../src/model/zones";
 import { createGame } from "../../src/setup";
-import { moveDefinition } from "../helpers";
+import { moveDefinition, moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");

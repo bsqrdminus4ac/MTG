@@ -176,7 +176,7 @@ function describeProposedEventPredicate(predicate: ProposedEventPredicate): stri
 
 function describeReplacementAction(action: Extract<Modification, { kind: "replace" }>["action"]): string {
     switch (action.kind) {
-        case "prevent":
+        case "skip":
             return "prevent the event";
         case "changeDestination":
             return `change the destination to ${action.to}`;
@@ -824,7 +824,7 @@ export function describeEvent(state: GameState, e: GameEvent): string {
           return `${e.entryName} (stack entry #${e.id}) fizzles due to lack of targets`;
       case "replacementApplied":
           return `Replacement effect from ${e.sourceName} applies to ${describeProposedEvent(state, e.event)}: ${describeReplacementAction(e.replacement.action)}`;
-      case "replacementPrevented":
+      case "eventSkipped":
           return `Replacement effect from ${e.sourceName} prevents ${describeProposedEvent(state, e.event)}`;
 
       // Attacks

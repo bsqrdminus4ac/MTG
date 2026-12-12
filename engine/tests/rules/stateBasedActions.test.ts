@@ -2,10 +2,9 @@ import { describe, expect, test } from "vitest";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
 import { checkStateBasedActions } from "../../src/rules/stateBasedActions";
 import { createGame } from "../../src/setup";
-import { makeContinuousEffect } from "../helpers";
+import { makeContinuousEffect, moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");
@@ -81,7 +80,7 @@ describe("state-based action LKI", () => {
     test.each([true, false])("preserves lord buffs for both deaths when lordFirst=%s", (lordFirst) => {
         const initial = game(lordFirst);
         const oldIds = [...initial.battlefield];
-        const result = checkStateBasedActions(initial, []);
+        const result = checkStateBasedActions({ ...initial, pending: null }, []);
         if (!result.ok) throw new Error(result.error);
 
         const movedEvents = result.events.filter((event) => event.type === "cardMoved" && event.from === "battlefield");

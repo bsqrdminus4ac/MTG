@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
+import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices, startCostPayment } from "../../src/flow/costs";
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { snapshotObject } from "../../src/model/characteristics";
-import { cardDefId, playerId } from "../../src/model/ids";
+import { cardDefId, playerId, type ObjectId, type PlayerId } from "../../src/model/ids";
 import { emptyPool } from "../../src/model/mana";
-import type { GameState } from "../../src/model/state";
-import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices, payCosts } from "../../src/rules/costs";
+import type { GameState, ObjectSnapshot } from "../../src/model/state";
+import type { TotalCost } from "../../src/model/costs";
 import { createGame } from "../../src/setup";
 import { moveDefinition } from "../helpers";
 
@@ -101,6 +102,55 @@ const emptyActivatedAbility: AbilityOfKind<"activated"> = {
     cost: [],
 };
 
+function startCostPaymentForTest(
+    state: GameState,
+    player: PlayerId,
+    sourceSnapshot: ObjectSnapshot,
+    ability: AbilityOfKind<"spell" | "activated">,
+    cost: TotalCost,
+    costChoices: readonly (readonly ObjectId[])[],
+) {
+    const castingBase = {
+        player,
+        targets: [],
+        targetSpecsSelected: ability.targets.map(() => true),
+        cost,
+        bindings: {},
+        costChoices,
+        costChoicesSelected: cost.components.map(() => true),
+        rollback: state,
+        events: [],
+    };
+    const casting =
+        ability.kind === "spell"
+            ? {
+                  ...castingBase,
+                  kind: "spell" as const,
+                  ability,
+                  card: sourceSnapshot.id,
+                  originalCard: sourceSnapshot.id,
+              }
+            : {
+                  ...castingBase,
+                  kind: "activated" as const,
+                  ability,
+                  sourceSnapshot,
+                  card: sourceSnapshot.id,
+              };
+
+    return startCostPayment(
+        { ...state, casting },
+        player,
+        sourceSnapshot,
+        ability,
+        cost,
+        costChoices,
+        {},
+        "cast",
+        [],
+    );
+}
+
 describe("calculateFinalCost", () => {
     test("merges mana components and preserves non-mana component order", () => {
         let state = game([mixedCostSpell]);
@@ -146,7 +196,7 @@ describe("calculateFinalCost", () => {
     });
 });
 
-describe("payCosts", () => {
+describe("startCostPayment", () => {
     test("pays mana before processing components in order and emits component events", () => {
         let state = game([artifact, creature, instant]);
         const source = moveDefinition(state, alice, artifact, "battlefield");
@@ -168,34 +218,43 @@ describe("payCosts", () => {
             ...noCostActivatedAbility,
             cost: [],
         };
-        const result = payCosts(
+        const cost = {
+            mana: { generic: 1, pips: [] },
+            components: [
+                { kind: "tapSelf" as const },
+                { kind: "payLife" as const, amount: 2 },
+                { kind: "sacrifice" as const, amount: 1 },
+                { kind: "discard" as const, amount: 1 },
+            ],
+            changes: [],
+        };
+        const costChoices = [[], [], [sacrificeTarget.newId], [discardTarget.newId]];
+        const result = startCostPaymentForTest(
             state,
             alice,
             sourceSnapshot(state, source.newId),
             ability,
-            {
-                mana: { generic: 1, pips: [] },
-                components: [
-                    { kind: "tapSelf" },
-                    { kind: "payLife", amount: 2 },
-                    { kind: "sacrifice", amount: 1 },
-                    { kind: "discard", amount: 1 },
-                ],
-                changes: [],
-            },
-            [[], [], [sacrificeTarget.newId], [discardTarget.newId]],
+            cost,
+            costChoices,
         );
 
         if (!result.ok) throw new Error(result.error);
         expect(result.state.players[alice]?.manaPool).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 });
         expect(result.state.players[alice]?.life).toBe(3);
-        expect(result.events.map(({ type }) => type)).toEqual(["permanentTapped", "lifeChanged", "permanentSacrificed", "cardMoved", "cardDiscarded", "cardMoved"]);
+        expect(result.events.filter((event) => event.type !== "abilityActivated").map(({ type }) => type)).toEqual([
+            "permanentTapped",
+            "lifeChanged",
+            "cardMoved",
+            "permanentSacrificed",
+            "cardMoved",
+            "cardDiscarded",
+        ]);
     });
 
     test("does not process components when mana cannot be paid", () => {
         const initial = game([artifact]);
         const source = moveDefinition(initial, alice, artifact, "battlefield");
-        const result = payCosts(
+        const result = startCostPaymentForTest(
             source.state,
             alice,
             sourceSnapshot(source.state, source.newId),
@@ -214,17 +273,19 @@ describe("payCosts", () => {
         const spell = noCostSpell.abilities[0];
         if (!spell || spell.kind !== "spell") throw new Error("Expected a spell ability");
 
-        const result = payCosts(
+        const cost = { mana: null, components: [{ kind: "tapSelf" as const }, { kind: "sacrificeSelf" as const }], changes: [] };
+        const result = startCostPaymentForTest(
             spellObject.state,
             alice,
             sourceSnapshot(spellObject.state, spellObject.newId),
             spell,
-            { mana: null, components: [{ kind: "tapSelf" }, { kind: "sacrificeSelf" }], changes: [] },
+            cost,
             [[], []],
         );
 
         if (!result.ok) throw new Error(result.error);
-        expect(result.events).toEqual([]);
+        expect(result.events).not.toContainEqual(expect.objectContaining({ type: "permanentTapped" }));
+        expect(result.events).not.toContainEqual(expect.objectContaining({ type: "permanentSacrificed" }));
         expect(result.state.objects[spellObject.newId]?.zone).toBe("hand");
         expect(result.state.objects[spellObject.newId]?.tapped).toBe(false);
     });
@@ -239,7 +300,7 @@ describe("payCosts", () => {
             players: { ...source.state.players, [alice]: { ...playerState, life: 3 } },
         };
 
-        const result = payCosts(
+        const result = startCostPaymentForTest(
             state,
             alice,
             sourceSnapshot(state, source.newId),

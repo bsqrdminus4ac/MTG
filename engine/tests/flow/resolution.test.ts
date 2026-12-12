@@ -8,9 +8,9 @@ import { snapshotObject } from "../../src/model/characteristics";
 import { type TargetSpec } from "../../src/model/effects";
 import { cardDefId, playerId, type ObjectId, type StackId } from "../../src/model/ids";
 import type { Bindings, GameState, Target } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
 import { detectTriggers } from "../../src/rules/triggers";
 import { createGame } from "../../src/setup";
+import { moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");

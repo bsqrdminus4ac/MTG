@@ -9,10 +9,9 @@ import { cardDefId, playerId, type StackId } from "../src/model/ids";
 import { getCachedCharacteristics, getMatchingObjects } from "../src/model/layers";
 import type { GameState, StackEntry, Target } from "../src/model/state";
 import { moveObject } from "../src/model/zones";
-import { drawCard } from "../src/rules/draw";
 import { getLegalTargets } from "../src/rules/targeting";
 import { createGame } from "../src/setup";
-import { makeContinuousEffect } from "./helpers";
+import { drawCard, makeContinuousEffect, moveObjectForTest } from "./helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");
@@ -106,7 +105,7 @@ describe("zones", () => {
   test("moving an object issues a new id and removes the old one", () => {
     const g = newGame();
     const top = g.players[alice]!.library.at(-1)!;
-    const moved = moveObject(g, top, "hand")!;
+    const moved = moveObject(g, top, "hand", { kind: "effect" })!;
     expect(moved.newId).not.toBe(top);
     expect(moved.state.objects[top]).toBeUndefined();
     expect(moved.state.players[alice]?.hand).toEqual([moved.newId]);
@@ -125,7 +124,7 @@ describe("layers", () => {
   test("a +1/+1 effect modifies a creature on the battlefield", () => {
     const g = newGame();
     const top = g.players[alice]!.library.at(-1)!;
-    const { state, newId } = moveObject(g, top, "battlefield")!;
+    const { state, newId } = moveObjectForTest(g, top, "battlefield");
     const [nextState, buff] = makeContinuousEffect(state, {
         source: newId,
         controller: alice,
@@ -187,10 +186,10 @@ describe("spell targeting", () => {
                 { id: bob, deck: [bear.id] },
             ],
         );
-        const aliceBear = moveObject(game, game.players[alice]!.library[0]!, "battlefield")!;
-        const bobBear = moveObject(aliceBear.state, game.players[bob]!.library[0]!, "battlefield")!;
+        const aliceBear = moveObjectForTest(game, game.players[alice]!.library[0]!, "battlefield");
+        const bobBear = moveObjectForTest(aliceBear.state, aliceBear.state.players[bob]!.library[0]!, "battlefield");
         const spellCard = bobBear.state.players[alice]!.library[0]!;
-        const spell = moveObject(bobBear.state, spellCard, "stack")!;
+        const spell = moveObjectForTest(bobBear.state, spellCard, "stack");
         const spellEntry: StackEntry = {
             kind: "spell" as const,
             id: 1000 as StackId,
@@ -307,7 +306,7 @@ describe("spell targeting", () => {
             ],
         );
         const card = g.players[alice]!.library[0]!;
-        const moved = moveObject(g, card, "hand")!;
+        const moved = moveObjectForTest(g, card, "hand");
         const cast = applyAction(moved.state, {
             type: "castSpell",
             player: alice,
@@ -348,7 +347,7 @@ describe("spell targeting", () => {
             ],
         );
         const card = g.players[alice]!.library[0]!;
-        const moved = moveObject(g, card, "hand")!;
+        const moved = moveObjectForTest(g, card, "hand");
         const cast = applyAction(moved.state, {
             type: "castSpell",
             player: alice,
@@ -383,7 +382,7 @@ describe("spell targeting", () => {
             ],
         );
         const card = g.players[alice]!.library[0]!;
-        const moved = moveObject(g, card, "hand")!;
+        const moved = moveObjectForTest(g, card, "hand");
         const cast = applyAction(moved.state, {
             type: "castSpell",
             player: alice,
@@ -425,7 +424,7 @@ describe("spell targeting", () => {
             ],
         );
         const card = g.players[alice]!.library[0]!;
-        const moved = moveObject(g, card, "hand")!;
+        const moved = moveObjectForTest(g, card, "hand");
         const cast = applyAction(moved.state, {
             type: "castSpell",
             player: alice,
@@ -458,7 +457,7 @@ describe("spell targeting", () => {
             ],
         );
         const card = g.players[alice]!.library[0]!;
-        const moved = moveObject(g, card, "hand")!;
+        const moved = moveObjectForTest(g, card, "hand");
         const inHand = moved.state;
         const cardInHand = moved.newId;
         const cast = applyAction(inHand, {

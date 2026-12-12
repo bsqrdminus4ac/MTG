@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
+import { calculateFinalCost } from "../../src/flow/costs";
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import type { ObjectMatch } from "../../src/model/continuous";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { ObjectPredicate } from "../../src/model/predicates";
 import type { GameState } from "../../src/model/state";
-import { calculateFinalCost } from "../../src/rules/costs";
 import { cantAttackDueToRestriction, cantBlockDueToRestriction, cantCastDueToRestriction, cantPlayLandDueToRestriction } from "../../src/rules/rulesModifications";
 import { createGame } from "../../src/setup";
 import { makeContinuousEffect, moveDefinition } from "../helpers";

@@ -1,17 +1,18 @@
 import { type ApplyResult, fail, ok } from "../core/result";
 import { withEntry } from "../core/util";
-import { getCardName, getCharacteristics } from "../model/characteristics";
+import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
 import { type Choice, chooseMany, objectChoice } from "../model/decisions";
-import type { GameEvent } from "../model/events";
+import type { EffectContext } from "../model/effects";
+import type { GameEvent, ProposedEvent } from "../model/events";
 import { emptyPool } from "../model/mana";
 import { type GameState, nextPlayer } from "../model/state";
 import { STEPS, type Step } from "../model/vocabulary";
 import { expireEffects } from "../rules/continuousEffects";
 import { drawCardResult } from "../rules/draw";
 import { openDecision } from "../rules/pending";
-import { changeZone } from "../rules/zoneChange";
 import { beginCombat, beginDeclareBlockers, startCombatDamage } from "./combat";
 import { givePriorityToActivePlayer } from "./priority";
+import { beginReplacement } from "./replacement";
 
 export const MAX_HAND_SIZE = 7;
 
@@ -110,14 +111,27 @@ function askDiscard(state: GameState, count: number): GameState {
 export function finishDiscard(state: GameState, chosen: readonly Choice[]): ApplyResult {
     let next: GameState = { ...state, pending: null };
     const out: GameEvent[] = [];
-    for (const choice of chosen) {
-        if (choice.value.kind !== "object") return fail("Unexpected choice");
-        const moved = changeZone(next, choice.value.id, "graveyard", { kind: "discard" });
-        if (!moved) return fail("That card is gone");
-        next = moved.state;
-        out.push(...moved.events);
-    }
-    return advanceStep(next, out); // we paused in cleanup, so this moves on to the next turn
+    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = chosen.flatMap((choice) => {
+        if (choice.value.kind !== "object") return [];
+        const snapshot = snapshotObject(state, choice.value.id);
+        if (!snapshot) return [];
+        return {
+            event: { kind: "zoneChange", from: "hand", to: "graveyard", object: choice.value.id, cause: { kind: "discard", source: "Hand size" } },
+            ctx: {
+                source: snapshot.id,
+                controller: snapshot.controller,
+                sourceSnapshot: snapshot,
+                bindings: {},
+                targets: [],
+                legalTargets: [],
+                resumeAs: "replacement",
+                sourceDescription: snapshot.chars.name,
+            },
+        };
+    });
+    const moveResult = beginReplacement(next, moveEvents, { kind: "discardToHandSize" });
+    if (!moveResult.ok || moveResult.status === "waiting") return moveResult;
+    return advanceStep(moveResult.state, moveResult.events); // we paused in cleanup, so this moves on to the next turn
 }
 
 export function onEnterStep(state: GameState, step: Step, newTurn: boolean): ApplyResult {

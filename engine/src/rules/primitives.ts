@@ -1,11 +1,9 @@
 import { type ApplyResult, fail, ok } from "../core/result";
 import { withEntry } from "../core/util";
-import { getCardName, getCharacteristics, hasKeyword, snapshotObject } from "../model/characteristics";
-import type { GameEvent } from "../model/events";
+import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { type ManaType, addMana } from "../model/mana";
 import type { GameState, ObjectSnapshot } from "../model/state";
-import { changeZone } from "./zoneChange";
 
 export function tapPermanent(state: GameState, objId: ObjectId): ApplyResult {
     const obj = state.objects[objId];
@@ -46,15 +44,15 @@ export function addManaEffect(state: GameState, player: PlayerId, mana: ManaType
     return ok({ ...state, players: withEntry(state.players, player, addMana(p, mana, amount)) }, [{ type: "manaAdded", player, mana, amount }]);
 }
 
-export function discardCard(state: GameState, card: ObjectId, cause?: string): ApplyResult {
-    const obj = state.objects[card];
-    if (!obj || obj.zone !== "hand") return fail("Card to discard was not in that player's hand");
-    const cardName = getCardName(state, card);
-    const moveResult = changeZone(state, card, "graveyard", { kind: "discard" });
-    if (!moveResult) return fail("Unable to move card from hand to graveyard");
-    const discardEvent: GameEvent = cause ? { type: "cardDiscarded", player: obj.owner, card, cardName, cause } : { type: "cardDiscarded", player: obj.owner, card, cardName };
-    return ok(moveResult.state, [discardEvent, ...moveResult.events]);
-}
+// export function discardCard(state: GameState, card: ObjectId, cause?: string): ApplyResult {
+//     const obj = state.objects[card];
+//     if (!obj || obj.zone !== "hand") return fail("Card to discard was not in that player's hand");
+//     const cardName = getCardName(state, card);
+//     const moveResult = changeZoneNoReplacement(state, card, "graveyard", { kind: "discard" });
+//     if (!moveResult) return fail("Unable to move card from hand to graveyard");
+//     const discardEvent: GameEvent = cause ? { type: "cardDiscarded", player: obj.owner, card, cardName, cause } : { type: "cardDiscarded", player: obj.owner, card, cardName };
+//     return ok(moveResult.state, [discardEvent, ...moveResult.events]);
+// }
 
 export function damageObject(state: GameState, target: ObjectId, source: ObjectSnapshot, amount: number, isCombatDamage: boolean): ApplyResult {
     const obj = state.objects[target];
@@ -88,26 +86,26 @@ export function damagePlaneswalker(state: GameState, target: ObjectId, source: O
     return ok(next, [{ type: "damageDealt", source: source.id, sourceLki: source, amount, target: { kind: "object", id: target }, targetLki, isCombatDamage }]);
 }
 
-export function destroyPermanent(state: GameState, target: ObjectId, source: ObjectSnapshot, sourceDescription?: string): ApplyResult {
-    const obj = state.objects[target];
-    if (!obj) return ok(state, []);
-    if (obj.zone !== "battlefield") return ok(state, []);
-    if (hasKeyword(state, target, "indestructible")) return ok(state, []); // Consider adding "effect prevented" event
-    const targetName = getCardName(state, target);
-    const result = changeZone(state, target, "graveyard", { kind: "destroy" });
-    if (!result) return ok(state, []);
-    const event: GameEvent = { type: "permanentDestroyed", object: target, cardName: targetName, sourceName: sourceDescription ?? source.chars.name };
-    return ok(result.state, [event, ...result.events]);
-}
+// export function destroyPermanent(state: GameState, target: ObjectId, source: ObjectSnapshot, sourceDescription?: string): ApplyResult {
+//     const obj = state.objects[target];
+//     if (!obj) return ok(state, []);
+//     if (obj.zone !== "battlefield") return ok(state, []);
+//     if (hasKeyword(state, target, "indestructible")) return ok(state, []); // Consider adding "effect prevented" event
+//     const targetName = getCardName(state, target);
+//     const result = changeZoneNoReplacement(state, target, "graveyard", { kind: "destroy" });
+//     if (!result) return ok(state, []);
+//     const event: GameEvent = { type: "permanentDestroyed", object: target, cardName: targetName, sourceName: sourceDescription ?? source.chars.name };
+//     return ok(result.state, [event, ...result.events]);
+// }
 
-export function sacrificePermanent(state: GameState, target: ObjectId, source: ObjectSnapshot, sourceDescription?: string): ApplyResult {
-    const obj = state.objects[target];
-    if (!obj) return ok(state, []);
-    if (obj.zone !== "battlefield") return ok(state, []);
-    if (obj.controller !== source.controller) return ok(state, []); // Object no longer controlled by ability owner
-    const targetName = getCardName(state, target);
-    const result = changeZone(state, target, "graveyard", { kind: "sacrifice" });
-    if (!result) return ok(state, []);
-    const event: GameEvent = { type: "permanentSacrificed", object: target, cardName: targetName, sourceName: sourceDescription ?? source.chars.name };
-    return ok(result.state, [event, ...result.events]);
-}
+// export function sacrificePermanent(state: GameState, target: ObjectId, source: ObjectSnapshot, sourceDescription?: string): ApplyResult {
+//     const obj = state.objects[target];
+//     if (!obj) return ok(state, []);
+//     if (obj.zone !== "battlefield") return ok(state, []);
+//     if (obj.controller !== source.controller) return ok(state, []); // Object no longer controlled by ability owner
+//     const targetName = getCardName(state, target);
+//     const result = changeZoneNoReplacement(state, target, "graveyard", { kind: "sacrifice" });
+//     if (!result) return ok(state, []);
+//     const event: GameEvent = { type: "permanentSacrificed", object: target, cardName: targetName, sourceName: sourceDescription ?? source.chars.name };
+//     return ok(result.state, [event, ...result.events]);
+// }

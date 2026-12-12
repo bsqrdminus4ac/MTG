@@ -1,15 +1,14 @@
 import { describe, expect, test } from "vitest";
+import { calculateFinalCost } from "../../src/flow/costs";
+import { beginResolution } from "../../src/flow/resolution";
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import type { PlayerMatch, PlayerRulesModification } from "../../src/model/continuous";
 import { cardDefId, nextID, playerId, type StackId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";
-import { calculateFinalCost } from "../../src/rules/costs";
 import { expireEffects } from "../../src/rules/continuousEffects";
-import { beginResolution } from "../../src/flow/resolution";
 import { createGame } from "../../src/setup";
-import { moveDefinition } from "../helpers";
-import { moveObject } from "../../src/model/zones";
+import { moveDefinition, moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");

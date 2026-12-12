@@ -1,26 +1,29 @@
-import { omitUndefined } from "../core/util";
+import { omitUndefined, type OfKind } from "../core/util";
 import type { ProposedEvent, ZoneChangeCause } from "../model/events";
 import type { ObjectId } from "../model/ids";
 import type { GameState, ObjectSnapshot } from "../model/state";
 import type { Zone } from "../model/vocabulary";
 import { moveObject, type EnteringState, type MoveResult } from "../model/zones";
-import { applyProposedEvent } from "./applyEvent";
 
-export function changeZone(state: GameState, id: ObjectId, to: Zone, cause: ZoneChangeCause, snapshot?: ObjectSnapshot, enteringWith?: EnteringState): MoveResult | null {
+export function proposeZoneChange(
+    state: GameState,
+    id: ObjectId,
+    to: Zone,
+    cause: ZoneChangeCause,
+    snapshot?: ObjectSnapshot,
+    enteringWith?: EnteringState,
+): OfKind<ProposedEvent, "zoneChange"> | null {
     const obj = state.objects[id];
     if (!obj) return null;
-    const proposedMove: ProposedEvent = { kind: "zoneChange", object: id, from: obj.zone, to, cause, ...omitUndefined({ enteringWith, source: snapshot }) };
-    const [replacementState, actualMove] = applyProposedEvent(state, proposedMove, []);
-    if (!replacementState.ok) return null;
-    if (!actualMove) {
-        return {
-            state: replacementState.state,
-            destination: obj.zone,
-            newId: obj.id,
-            events: replacementState.events,
-            enteredBattlefieldSnapshot: undefined,
-        };
-    }
-    if (actualMove.kind !== "zoneChange") return null;
-    return moveObject(replacementState.state, actualMove.object, actualMove.to, snapshot, actualMove.enteringWith, replacementState.events);
+    return { kind: "zoneChange", object: id, from: obj.zone, to, cause, ...omitUndefined({ enteringWith, source: snapshot }) };
+}
+
+export function changeZone(state: GameState, event: OfKind<ProposedEvent, "zoneChange">, snapshot?: ObjectSnapshot): MoveResult | null {
+    return moveObject(state, event.object, event.to, event.cause, snapshot ?? event.source, event.enteringWith);
+}
+
+export function changeZoneNoReplacement(state: GameState, id: ObjectId, to: Zone, cause: ZoneChangeCause, snapshot?: ObjectSnapshot, enteringWith?: EnteringState): MoveResult | null {
+    const proposed = proposeZoneChange(state, id, to, cause, snapshot, enteringWith);
+    if (!proposed) return null;
+    return changeZone(state, proposed, snapshot);
 }

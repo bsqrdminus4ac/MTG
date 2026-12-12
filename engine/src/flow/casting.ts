@@ -1,4 +1,4 @@
-import { fail, ok, type ApplyResult } from "../core/result";
+import { done, fail, ok, type ApplyResult, type FlowResult } from "../core/result";
 import { assertNever, withEntry } from "../core/util";
 import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
 import { abilityChoice, chooseMany, chooseOne, yesNo, type Choice } from "../model/decisions";
@@ -7,13 +7,13 @@ import type { GameEvent } from "../model/events";
 import { type ObjectId, type PlayerId } from "../model/ids";
 import { canPayMana, costStr } from "../model/mana";
 import type { CastingInProgress, EvalScope, GameState, Target } from "../model/state";
-import { calculateFinalCost, getAbilityCost, payCosts } from "../rules/costs";
 import { openDecision } from "../rules/pending";
 import { getAbilityForSpell, pushStackEntry, type NewStackEntry } from "../rules/stack";
 import { buildTargetOptions, buildTargetPrompt, getLegalTargets } from "../rules/targeting";
-import { changeZone } from "../rules/zoneChange";
+import { changeZoneNoReplacement } from "../rules/zoneChange";
 import { checkCastable, couldPayFinalCost, couldPayFinalNonManaCost, getReservedObjects } from "./castability";
 import { buildCostDecision, validateCostChoices } from "./costChoices";
+import { calculateFinalCost, getAbilityCost, startCostPayment } from "./costs";
 import { activateManaAbility, getAllManaSources } from "./manaAbilities";
 import { grantPriority } from "./priority";
 
@@ -31,7 +31,7 @@ export function beginSpellCast(state: GameState, player: PlayerId, card: ObjectI
     if (!spell) return fail("This card has no spell abilities to cast");
     targetSpecs = new Array(spell.targets.length).fill(false);
 
-    const moveResult = changeZone(state, card, "stack", { kind: "cast" });
+    const moveResult = changeZoneNoReplacement(state, card, "stack", { kind: "cast" });
     if (!moveResult || moveResult.destination !== "stack") return fail("Unable to move the spell to the stack");
 
     let castingState: GameState = {
@@ -265,7 +265,7 @@ function makeCostChoices(state: GameState): ApplyResult {
         "selectCostChoices",
         { kind: "cancelAbility" },
     );
-    if (!decisionState.ok || decisionState.waiting) return decisionState;
+    if (!decisionState.ok || decisionState.status === "waiting") return decisionState;
     else return applyCostChoiceDecision(decisionState.state, undefined, []); // If the cost doesn't require a decision, push [] into the cost choices. TODO: This currently drops the spellCastStart event if it reaches here.
 }
 
@@ -377,8 +377,8 @@ export function applyAddManaDecision(state: GameState, answer: readonly Choice[]
             events: [...casting.events, ...activatedResult.events],
         },
     };
-    if (activatedResult.waiting) return ok(nextState, []); // waiting for a decision; return as is
-    
+    if (activatedResult.status === "waiting") return ok(nextState, []); // waiting for a decision; return as is
+
     return payManaOptions(nextState);
 }
 
@@ -421,16 +421,26 @@ export function commitCast(state: GameState): ApplyResult {
     const p = state.players[castingInfo.player];
     if (!p) return fail("Invalid player");
 
-    let currentState = state;
-    const out: GameEvent[] = [];
-    out.push(...castingInfo.events);
+    const playerPaid = payCastingCost(state, castingInfo);
+    if (!playerPaid.ok || playerPaid.status === "waiting") return playerPaid;
+    return finishCastCommit(playerPaid.state, playerPaid.events);
+}
 
-    const playerPaid = payCastingCost(currentState, castingInfo);
-    if (!playerPaid.ok) return playerPaid;
-    currentState = playerPaid.state;
-    out.push(...playerPaid.events);
+export function payCastingCost(state: GameState, casting: CastingInProgress): FlowResult {
+    if (!casting.cost) return done(state, []);
+    const snapshot = casting.kind === "spell" ? snapshotObject(state, casting.card) : casting.sourceSnapshot;
+    if (!snapshot) return fail("Unable to locate spell");
+    const validationResult = validateCostChoices(state, casting.player, casting.cost, casting.costChoices);
+    if (!validationResult.ok) return fail("Casting cost validation failed: " + validationResult.error);
 
+    return startCostPayment(state, casting.player, snapshot, casting.ability, casting.cost, casting.costChoices, casting.bindings, "cast", casting.events);
+}
+
+export function finishCastCommit(state: GameState, events: readonly GameEvent[]) {
+    const castingInfo = state.casting;
+    if (!castingInfo) return fail("No spell is being cast");
     let entry: NewStackEntry | null = null;
+    const out: GameEvent[] = [...events];
     switch (castingInfo.kind) {
         case "spell": {
             entry = {
@@ -441,7 +451,7 @@ export function commitCast(state: GameState): ApplyResult {
                 targets: castingInfo.targets,
                 bindings: castingInfo.bindings,
             };
-            const spellLki = snapshotObject(currentState, castingInfo.card);
+            const spellLki = snapshotObject(state, castingInfo.card);
             if (!spellLki) return fail("Unable to snapshot spell on the stack");
             out.push({
                 type: "spellCast",
@@ -450,7 +460,7 @@ export function commitCast(state: GameState): ApplyResult {
                 targets: castingInfo.targets.flat(), //TODO: Consider making event layered too
                 spellLki: spellLki,
             });
-            const stackState = pushStackEntry(currentState, entry);
+            const stackState = pushStackEntry(state, entry);
             return grantPriority({ ...stackState, casting: null }, out, castingInfo.player, 0);
         }
         case "activated": {
@@ -470,21 +480,12 @@ export function commitCast(state: GameState): ApplyResult {
                 targets: castingInfo.targets.flat(), //TODO: Consider making event layered too
                 description: abilityText(entry.ability, entry.sourceSnapshot.chars.name),
             });
-            const stackState = pushStackEntry(currentState, entry);
+            const stackState = pushStackEntry(state, entry);
             return grantPriority({ ...stackState, casting: null }, out, castingInfo.player, 0);
         }
         default:
             return assertNever(castingInfo);
     }
-}
-
-export function payCastingCost(state: GameState, casting: CastingInProgress): ApplyResult {
-    if (!casting.cost) return ok(state, []);
-    const snapshot = casting.kind === "spell" ? snapshotObject(state, casting.card) : casting.sourceSnapshot;
-    if (!snapshot) return fail("Unable to locate spell");
-    const validationResult = validateCostChoices(state, casting.player, casting.cost, casting.costChoices);
-    if (!validationResult.ok) return fail("Casting cost validation failed: " + validationResult.error);
-    return payCosts(state, casting.player, snapshot, casting.ability, casting.cost, casting.costChoices);
 }
 
 //#endregion

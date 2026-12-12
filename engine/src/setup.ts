@@ -76,6 +76,9 @@ export function createGame(definitions: readonly CardDefinition[], setups: reado
         resolvingMana: null,
         pendingTriggers: {},
         placingTriggers: null,
+        replacement: null,
+        stabilization: null,
+        costPayment: null,
     };
     return withPriorityDecision(state);
 }

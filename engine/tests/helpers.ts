@@ -1,14 +1,39 @@
 import { type ContinuousEffect, type Duration, type EffectId, type GameState, type Modification, nextID, type ObjectId, type ObjectMatch, type PlayerId, type Timestamp } from "../src";
+import { withEntry } from "../src/core/util";
 import type { CardDefinition } from "../src/model/cardDefinition";
+import type { GameEvent, ZoneChangeCause } from "../src/model/events";
 import type { Zone } from "../src/model/vocabulary";
 import { moveObject } from "../src/model/zones";
+
+export function moveObjectForTest(state: GameState, id: ObjectId, zone: Zone, cause: ZoneChangeCause = { kind: "effect" }) {
+    const moved = moveObject(state, id, zone, cause);
+    if (!moved) throw new Error(`Unable to move object #${id} to ${zone}`);
+    return moved;
+}
 
 export function moveDefinition(state: GameState, player: PlayerId, definition: CardDefinition, zone: Zone) {
     const card = state.players[player]?.library.find((id) => state.objects[id]?.definitionId === definition.id);
     if (card === undefined) throw new Error(`Missing ${definition.name} in ${player}'s library`);
-    const moved = moveObject(state, card, zone);
-    if (!moved) throw new Error(`Unable to move ${definition.name}`);
-    return moved;
+    return moveObjectForTest(state, card, zone);
+}
+
+export function drawCard(state: GameState, player: PlayerId): { state: GameState; events: readonly GameEvent[] } {
+    const playerState = state.players[player];
+    if (!playerState) return { state, events: [] };
+
+    const card = playerState.library[playerState.library.length - 1];
+    if (card === undefined) {
+        return {
+            state: {
+                ...state,
+                players: withEntry(state.players, player, { ...playerState, drewFromEmptyLibrary: true }),
+            },
+            events: [],
+        };
+    }
+
+    const moved = moveObjectForTest(state, card, "hand", { kind: "draw" });
+    return { state: moved.state, events: moved.events };
 }
 
 export function makeContinuousEffect(

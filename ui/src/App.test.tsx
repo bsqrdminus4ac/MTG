@@ -45,7 +45,7 @@ function gameWithCards(cards: readonly CardDefinition[]): GameState {
     for (const card of cards) {
         const id = state.players[ALICE]?.library.find((objectId) => state.objects[objectId]?.definitionId === card.id);
         if (id === undefined) throw new Error(`expected ${card.name} in Alice's library`);
-        const moved = moveObject(state, id, "hand");
+        const moved = moveObject(state, id, "hand", { kind: "effect" });
         if (!moved) throw new Error(`unable to move ${card.name} to Alice's hand`);
         state = moved.state;
     }
@@ -233,7 +233,7 @@ describe("zones", () => {
     test("shows applied-effect sources and printed values alongside effective power and toughness", () => {
         const base = gameWithCards([drake]);
         const id = must(base.players[ALICE]!.hand.find((id) => base.objects[id]?.definitionId === drake.id));
-        const moved = must(moveObject(base, id, "battlefield"));
+        const moved = must(moveObject(base, id, "battlefield", { kind: "effect" }));
         const state: GameState = {
             ...moved.state,
             continuousEffects: [
@@ -258,9 +258,9 @@ describe("zones", () => {
     test("shows the source and duration of an applied static ability", () => {
         const base = gameWithCards([drake, llanowar]);
         const drakeId = must(base.players[ALICE]!.hand.find((id) => base.objects[id]?.definitionId === drake.id));
-        const withDrake = must(moveObject(base, drakeId, "battlefield"));
+        const withDrake = must(moveObject(base, drakeId, "battlefield", { kind: "effect" }));
         const llanowarId = must(withDrake.state.players[ALICE]!.hand.find((id) => withDrake.state.objects[id]?.definitionId === llanowar.id));
-        const withLlanowar = must(moveObject(withDrake.state, llanowarId, "battlefield"));
+        const withLlanowar = must(moveObject(withDrake.state, llanowarId, "battlefield", { kind: "effect" }));
         render(<ObjectCard state={withLlanowar.state} id={withDrake.newId} />);
 
         expect(screen.getByText(/From Llanowar Tribe \(ability layer\):/)).toBeTruthy();
@@ -458,8 +458,8 @@ describe("stack panel", () => {
         const hand = must(base.players[ALICE]).hand;
         const find = (def: CardDefinition) => must(hand.find((id) => base.objects[id]?.definitionId === def.id));
 
-        const boltOnStack = must(moveObject(base, find(bolt), "stack"));
-        const forestOnStack = must(moveObject(boltOnStack.state, find(forest), "stack"));
+        const boltOnStack = must(moveObject(base, find(bolt), "stack", { kind: "effect" }));
+        const forestOnStack = must(moveObject(boltOnStack.state, find(forest), "stack", { kind: "effect" }));
         const boltCharacteristics = must(getCharacteristics(forestOnStack.state, boltOnStack.newId));
         const boltAbility = must(boltCharacteristics.abilities.find((ability) => ability.kind === "spell"));
         const forestObject = must(forestOnStack.state.objects[forestOnStack.newId]);

@@ -2,15 +2,15 @@ import { badResult, goodResult, type Result } from "../core/result";
 import { withEntry } from "../core/util";
 import type { AbilityRef } from "../model/abilities";
 import { getCharacteristics } from "../model/characteristics";
-import type { ResolvedCost } from "../model/costs";
+import type { ResolvedCost, TotalCost } from "../model/costs";
 import type { ObjectId, PlayerId } from "../model/ids";
 import type { Bindings, EvalScope, GameState } from "../model/state";
 import { findActivatableAbility } from "../rules/abilityQueries";
-import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices, type TotalCost } from "../rules/costs";
 import { cantCastDueToRestriction } from "../rules/rulesModifications";
 import { getAbilityForSpell } from "../rules/stack";
 import { hasEnoughTargets } from "../rules/targeting";
 import { canCastSpellNow } from "../rules/timing";
+import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices } from "./costs";
 import { couldHaveManaToPayCost } from "./manaAbilities";
 
 export function checkCastable(state: GameState, player: PlayerId, card: ObjectId): Result<null> {

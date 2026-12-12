@@ -1,4 +1,4 @@
-import { fail, ok, type ApplyResult } from "../core/result";
+import { ask, done, fail, ok, type ApplyResult, type FlowResult } from "../core/result";
 import { withEntry } from "../core/util";
 import type { AbilityRef, ActivatableAbilityInfo } from "../model/abilities";
 import { snapshotObject } from "../model/characteristics";
@@ -10,11 +10,11 @@ import { refKey } from "../model/layers";
 import { canPayMana, MANA_TYPES, manaValue, type ManaCost, type ManaPool } from "../model/mana";
 import type { Binding, EvalScope, Frame, GameState, ManaResolutionInProgress } from "../model/state";
 import { findActivatableAbility, getAllActivatableAbilities } from "../rules/abilityQueries";
-import { calculateFinalCost, payCosts } from "../rules/costs";
 import { couldPayFinalNonManaCost, getReservedObjects } from "./castability";
 import { payManaOptions } from "./casting";
 import { buildCostDecision, validateCostChoices } from "./costChoices";
-import { ask, runFrames, stepFromApply, type StepResult } from "./effects";
+import { calculateFinalCost, startCostPayment } from "./costs";
+import { runFrames, type StepResult } from "./effects";
 import { grantPriority } from "./priority";
 
 export function getAllManaSources(state: GameState, player: PlayerId, reserved: ReadonlySet<ObjectId> = new Set()): ActivatableAbilityInfo[] {
@@ -70,7 +70,7 @@ export function couldHaveManaToPayCost(
 }
 
 function canFinishManaAbility(
-    result: StepResult,
+    result: FlowResult,
     player: PlayerId,
     cost: ManaCost,
     searchedStates: { [searchState: string]: boolean },
@@ -79,7 +79,7 @@ function canFinishManaAbility(
 ): boolean {
     if (!result.ok) return false;
 
-    if (!result.waiting) {
+    if (result.status === "completed") {
         return couldHaveManaToPayCost(result.state, player, cost, searchedStates, reserved, inProgress);
     }
 
@@ -131,7 +131,7 @@ function* answersFor(decision: Decision): Generator<ResolvedAnswer> {
     }
 }
 
-export function activateManaAbility(state: GameState, player: PlayerId, source: ObjectId, abilityRef: AbilityRef, reserved: ReadonlySet<ObjectId> = getReservedObjects(state)): StepResult {
+export function activateManaAbility(state: GameState, player: PlayerId, source: ObjectId, abilityRef: AbilityRef, reserved: ReadonlySet<ObjectId> = getReservedObjects(state)): FlowResult {
     const found = findActivatableAbility(state, player, source, abilityRef);
     if (!found.ok) return fail(found.error);
     const { ability } = found.value;
@@ -183,7 +183,7 @@ export function cancelManaAbility(state: GameState): ApplyResult {
     return ok(state.resolvingMana.rollback, [event]);
 }
 
-export function makeManaCostChoices(state: GameState): StepResult {
+export function makeManaCostChoices(state: GameState): FlowResult {
     let resolving = state.resolvingMana;
     if (!resolving) return fail("No mana ability is resolving");
     if (!resolving.cost) return fail("Mana ability cost has not been locked in yet (should never happen)");
@@ -213,11 +213,11 @@ export function makeManaCostChoices(state: GameState): StepResult {
         "selectManaCostChoices",
         { kind: "cancelManaAbility" },
     );
-    if (!decisionState.ok || decisionState.waiting) return decisionState;
+    if (!decisionState.ok || decisionState.status === "waiting") return decisionState;
     else return applyManaCostChoiceDecision(decisionState.state, undefined, []);
 }
 
-export function applyManaCostChoiceDecision(state: GameState, bindAs: string | undefined, selection: readonly Choice[]): StepResult {
+export function applyManaCostChoiceDecision(state: GameState, bindAs: string | undefined, selection: readonly Choice[]): FlowResult {
     if (!state.resolvingMana) return fail("No mana ability is resolving");
     if (!state.resolvingMana.cost) return fail("Mana ability cost has not been locked in yet");
     if (state.resolvingMana.costChoicesSelected.length === 0) return fail("No cost choices need to be made for this mana ability");
@@ -244,12 +244,20 @@ function payManaAbilityCosts(state: GameState): StepResult {
     if (!state.resolvingMana.cost) return fail("Mana ability cost has not been locked in yet");
     const validationResult = validateCostChoices(state, state.resolvingMana.player, state.resolvingMana.cost, state.resolvingMana.costChoices);
     if (!validationResult.ok) return fail("Mana ability cost validation failed: " + validationResult.error);
-    const payResult = payCosts(state, state.resolvingMana.player, state.resolvingMana.sourceSnapshot, state.resolvingMana.ability, state.resolvingMana.cost, state.resolvingMana.costChoices);
-    if (!payResult.ok) return payResult;
-    return runManaAbilityResolution({ ...payResult.state, resolvingMana: { ...payResult.state.resolvingMana!, events: [...payResult.state.resolvingMana!.events, ...payResult.events] } });
+    return startCostPayment(
+        state,
+        state.resolvingMana.player,
+        state.resolvingMana.sourceSnapshot,
+        state.resolvingMana.ability,
+        state.resolvingMana.cost,
+        state.resolvingMana.costChoices,
+        state.resolvingMana.bindings,
+        "mana",
+        [],
+    );
 }
 
-export function runManaAbilityResolution(state: GameState): StepResult {
+export function runManaAbilityResolution(state: GameState, events?: readonly GameEvent[]): StepResult {
     let currentState: GameState = { ...state, pending: null };
     let resolving = currentState.resolvingMana;
     if (!resolving || !resolving.frames) return fail("No mana ability is resolving");
@@ -267,11 +275,13 @@ export function runManaAbilityResolution(state: GameState): StepResult {
 
     const result = runFrames(currentState, ctx, resolving.frames, resolving.bindings);
     if (!result.ok) return result;
-    resolving = { ...resolving, events: [...resolving.events, ...result.events] };
+    resolving = { ...resolving, events: [...(events ?? []), ...resolving.events, ...result.events] };
     if (result.waiting) {
-        return ask({ ...result.state, resolvingMana: { ...resolving, frames: result.frames, bindings: result.bindings ?? resolving.bindings } }, []);
+        return ask({ ...result.state, resolvingMana: { ...resolving, frames: result.frames, bindings: result.bindings ?? resolving.bindings } });
     } else {
-        return stepFromApply(finishManaAbilityResolution({ ...result.state, resolvingMana: resolving }));
+        const finishResult = finishManaAbilityResolution({ ...result.state, resolvingMana: resolving });
+        if (!finishResult.ok) return finishResult;
+        return done(finishResult.state, finishResult.events);
     }
 }
 

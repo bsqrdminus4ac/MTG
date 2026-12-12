@@ -1,19 +1,20 @@
 import { describe, expect, test } from "vitest";
 import { submitAnswer } from "../../src/engine";
-import { executeEffect, type StepResult } from "../../src/flow/effects";
+import { beginReplacement } from "../../src/flow/replacement";
 import { beginResolution, handleResolutionDecision, runResolution } from "../../src/flow/resolution";
 import { onEnterStep } from "../../src/flow/turn";
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { getCharacteristics, snapshotObject } from "../../src/model/characteristics";
-import { mayDo, type Amount, type Effect, type EffectContext } from "../../src/model/effects";
+import { mayDo, type Amount, type Effect, type EffectContext, type PrimitiveEffect } from "../../src/model/effects";
+import type { GameEvent } from "../../src/model/events";
 import { cardDefId, nextID, playerId, type CardDefId, type ObjectId, type StackId } from "../../src/model/ids";
 import type { GameState, Target } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
 import { resolveAmount } from "../../src/rules/conditions";
-import { resolvePlayers } from "../../src/rules/effects";
+import { executeInlineOperation, preparePrimitiveEffect, resolvePlayers } from "../../src/rules/effects";
 import { damageObject, damagePlayer } from "../../src/rules/primitives";
 import { createGame } from "../../src/setup";
+import { moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");
@@ -172,10 +173,20 @@ describe("resolveAmount", () => {
     });
 });
 
-function complete(result: StepResult) {
-    if (!result.ok) throw new Error(result.error);
-    if (result.waiting) throw new Error("Expected the effect to complete");
-    return result;
+function executeInlineEffect(state: GameState, ctx: EffectContext, effect: PrimitiveEffect) {
+    const prepared = preparePrimitiveEffect(state, ctx, effect);
+    if (!prepared.ok) throw new Error(prepared.error);
+
+    let currentState = state;
+    const events: GameEvent[] = [];
+    for (const proposal of prepared.value) {
+        if (proposal.kind !== "inline") throw new Error("Expected an inline effect operation");
+        const result = executeInlineOperation(currentState, ctx, proposal.operation);
+        if (!result.ok) throw new Error(result.error);
+        currentState = result.state;
+        events.push(...result.events);
+    }
+    return { state: currentState, events };
 }
 
 const creatureTarget = {
@@ -564,13 +575,11 @@ describe("player effects", () => {
     test("eachPlayer gainLife emits one lifeChanged event for each player", () => {
         const state = newGame();
         const source = state.players[alice]!.library.at(-1)!;
-        const result = complete(
-            executeEffect(state, context(state, source), {
-                kind: "gainLife",
-                who: { kind: "player", who: "eachPlayer" },
-                amount: 2,
-            }),
-        );
+        const result = executeInlineEffect(state, context(state, source), {
+            kind: "gainLife",
+            who: { kind: "player", who: "eachPlayer" },
+            amount: 2,
+        });
 
         expect(result.state.players[alice]?.life).toBe(22);
         expect(result.state.players[bob]?.life).toBe(22);
@@ -776,13 +785,11 @@ describe("player effects", () => {
         const source = state.players[alice]!.library.at(-1)!;
         const ctx = { ...context(state, source), bindings: { x: 5 } };
 
-        const result = complete(
-            executeEffect(state, ctx, {
-                kind: "gainLife",
-                who: { kind: "player", who: "eachOpponent" },
-                amount: { kind: "bound", name: "x" },
-            }),
-        );
+        const result = executeInlineEffect(state, ctx, {
+            kind: "gainLife",
+            who: { kind: "player", who: "eachOpponent" },
+            amount: { kind: "bound", name: "x" },
+        });
 
         expect(result.state.players[bob]?.life).toBe(25);
         expect(result.events).toEqual([{ type: "lifeChanged", player: bob, delta: 5 }]);
@@ -792,7 +799,7 @@ describe("player effects", () => {
         const state = newGame();
         const source = state.players[alice]!.library.at(-1)!;
 
-        const result = complete(executeEffect(state, context(state, source), { kind: "gainLife", who: { kind: "player", who: "eachOpponent" }, amount: 3 }));
+        const result = executeInlineEffect(state, context(state, source), { kind: "gainLife", who: { kind: "player", who: "eachOpponent" }, amount: 3 });
 
         expect(result.state.players[alice]?.life).toBe(20);
         expect(result.state.players[bob]?.life).toBe(23);
@@ -803,7 +810,7 @@ describe("player effects", () => {
         const state = newGame();
         const source = state.players[alice]!.library.at(-1)!;
 
-        const result = complete(executeEffect(state, context(state, source), { kind: "loseLife", who: { kind: "player", who: "controller" }, amount: 4 }));
+        const result = executeInlineEffect(state, context(state, source), { kind: "loseLife", who: { kind: "player", who: "controller" }, amount: 4 });
 
         expect(result.state.players[alice]?.life).toBe(16);
         expect(result.state.players[bob]?.life).toBe(20);
@@ -814,7 +821,7 @@ describe("player effects", () => {
         const state = newGame();
         const source = state.players[alice]!.library.at(-1)!;
 
-        const result = complete(executeEffect(state, context(state, source), { kind: "addMana", mana: { kind: "mana", type: "R" }, amount: 2 }));
+        const result = executeInlineEffect(state, context(state, source), { kind: "addMana", mana: { kind: "mana", type: "R" }, amount: 2 });
 
         expect(result.state.players[alice]?.manaPool.R).toBe(2);
         expect(result.state.players[bob]?.manaPool.R).toBe(0);
@@ -823,37 +830,51 @@ describe("player effects", () => {
 });
 
 describe("destroy effect", () => {
-  test("moves a targeted permanent to its owner's graveyard and emits destruction events", () => {
-    const source = putOnBattlefield(newGame(), alice);
-    const target = putOnBattlefield(source.state, bob);
-    const effect: Effect = { kind: "destroy", target: { kind: "target", spec: 0 } };
+    test("moves a targeted permanent to its owner's graveyard and emits destruction events", () => {
+        const source = putOnBattlefield(newGame(), alice);
+        const target = putOnBattlefield(source.state, bob);
+        const ctx = context(target.state, source.newId, [[{ kind: "object", id: target.newId }]]);
+        const prepared = preparePrimitiveEffect(target.state, ctx, {
+            kind: "destroy",
+            target: { kind: "target", spec: 0 },
+        });
+        if (!prepared.ok) throw new Error(prepared.error);
+        const proposal = prepared.value[0];
+        if (!proposal || proposal.kind !== "proposed") throw new Error("Expected destroy to propose a zone change");
+        expect(proposal.event).toMatchObject({ kind: "zoneChange", object: target.newId, cause: { kind: "destroy" } });
+        const result = beginReplacement(target.state, [{ event: proposal.event, ctx }], { kind: "resolveEffect" });
+        if (!result.ok) throw new Error(result.error);
+        if (result.status === "waiting") throw new Error("Expected destroy to complete without a replacement decision");
+        const graveyardId = result.state.players[bob]?.graveyard.at(-1);
 
-    const result = complete(
-      executeEffect(target.state, context(target.state, source.newId, [[{ kind: "object", id: target.newId }]]), effect),
-    );
-    const graveyardId = result.state.players[bob]?.graveyard.at(-1);
-
-    expect(result.state.objects[target.newId]).toBeUndefined();
-    expect(graveyardId).toBeDefined();
-    expect(result.state.objects[graveyardId!]).toMatchObject({ definitionId: bear.id, zone: "graveyard" });
-    expect(result.events).toEqual([
-      { type: "permanentDestroyed", object: target.newId, cardName: "Grizzly Bears", sourceName: "the ability of bear" },
-      {
-        type: "cardMoved",
-        from: "battlefield",
-        to: "graveyard",
-        oldId: target.newId,
-        newId: graveyardId,
-        owner: bob,
-        before: expect.objectContaining({
-            id: target.newId,
-            chars: expect.objectContaining({ name: "Grizzly Bears" }),
-            zone: "battlefield",
-        }),
-        after: undefined,
-      },
-    ]);
-  });
+        expect(result.state.objects[target.newId]).toBeUndefined();
+        expect(graveyardId).toBeDefined();
+        expect(result.state.objects[graveyardId!]).toMatchObject({ definitionId: bear.id, zone: "graveyard" });
+        expect(result.events).toContainEqual(
+            expect.objectContaining({
+                type: "cardMoved",
+                from: "battlefield",
+                to: "graveyard",
+                oldId: target.newId,
+                newId: graveyardId,
+                owner: bob,
+                cause: { kind: "destroy", source: "the ability of bear" },
+                before: expect.objectContaining({
+                    id: target.newId,
+                    chars: expect.objectContaining({ name: "Grizzly Bears" }),
+                    zone: "battlefield",
+                }),
+            }),
+        );
+        expect(result.events).toContainEqual(
+            expect.objectContaining({
+                type: "permanentDestroyed",
+                object: graveyardId,
+                cardName: "Grizzly Bears",
+                sourceName: "the ability of bear",
+            }),
+        );
+    });
 });
 
 describe("damage helpers", () => {

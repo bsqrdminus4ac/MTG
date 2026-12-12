@@ -7,9 +7,8 @@ import { hasKeyword, snapshotObject } from "../../src/model/characteristics";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, nextID, playerId, type ObjectId, type StackId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
 import { createGame } from "../../src/setup";
-import { makeContinuousEffect } from "../helpers";
+import { makeContinuousEffect, moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");

@@ -108,7 +108,18 @@ export type Continuation = Readonly<
     | { kind: "selectCostChoices"; bindAs?: string }
     | { kind: "selectManaCostChoices"; bindAs?: string }
     | { kind: "cancelManaAbility" }
+    | { kind: "chooseReplacementEffect" }
+    | { kind: "resolveReplacementEffect"; bindAs: string }
 >;
+
+export type ReplacementContinuation =
+    | Readonly<{ kind: "resolveEffect" } | { kind: "resolveManaAbility" }>
+    | { kind: "spellFizzle" }
+    | { kind: "spellResolved" }
+    | { kind: "stateBasedActions" }
+    | { kind: "playLand"; player: PlayerId; land: ObjectId }
+    | { kind: "discardToHandSize" }
+    | { kind: "payCosts" };
 
 interface DecisionBase {
     readonly id: DecisionId;

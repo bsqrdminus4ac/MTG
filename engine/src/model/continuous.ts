@@ -1,7 +1,7 @@
 import type { Ability } from "./abilities";
 import type { NonManaCost } from "./costs";
 import type { EffectTarget } from "./effects";
-import type { EffectId, ObjectId, PlayerId, Timestamp } from "./ids";
+import type { EffectId, ObjectId, PlayerId, RulesModKey, Timestamp } from "./ids";
 import type { Color, ManaCost } from "./mana";
 import type { ObjectPredicate, PlayerPredicate } from "./predicates";
 import type { ReplacementModification } from "./replacement";
@@ -120,3 +120,19 @@ export interface ContinuousEffect {
     readonly duration: Duration;
     readonly sourceName: string;
 }
+
+export type RulesModData = {
+    key: RulesModKey;
+    source: ObjectId;
+    sourceName: string;
+    controller: PlayerId;
+    affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
+    modification: RulesModification;
+    modIndex: number;
+    timestamp: Timestamp;
+    fromKeyword?: Keyword;
+};
+
+export type ReplacementData = Omit<RulesModData, "modification"> & {
+    modification: ReplacementModification;
+};

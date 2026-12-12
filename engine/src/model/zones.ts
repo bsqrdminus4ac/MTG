@@ -1,8 +1,8 @@
-import { type ApplyResult, ok } from "../core/result";
-import { assertNever, omitUndefined, withEntry, without } from "../core/util";
-import { snapshotObject } from "./characteristics";
+import { fail, ok, type ApplyResult } from "../core/result";
+import { assertNever, omitUndefined, withEntry, without, type OfKind } from "../core/util";
+import { getCardName, snapshotObject } from "./characteristics";
 import type { ContinuousEffect } from "./continuous";
-import type { GameEvent } from "./events";
+import type { GameEvent, ProposedEvent, ZoneChangeCause } from "./events";
 import { nextID, type ObjectId, type PlayerId, type Timestamp } from "./ids";
 import type { GameObject, GameState, ObjectSnapshot } from "./state";
 import type { Zone } from "./vocabulary";
@@ -47,18 +47,27 @@ export interface MoveResult {
  * Moves an object to another zone. Per CR 400.7 it becomes a brand-new object:
  * new id, fresh timestamp, and no memory of damage, counters, or tapped status.
  */
-export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: ObjectSnapshot, entersWith?: EnteringState, inputEvents?: readonly GameEvent[]): MoveResult | null {
+export function moveObject(
+    state: GameState,
+    id: ObjectId,
+    to: Zone,
+    cause: ZoneChangeCause,
+    snapshot?: ObjectSnapshot,
+    entersWith?: EnteringState,
+    inputEvents?: readonly GameEvent[],
+): MoveResult | null {
     const obj = state.objects[id];
     if (!obj) return null;
     const before = obj.zone === "battlefield" || obj.zone === "graveyard" ? snapshot || snapshotObject(state, id) : undefined;
     const [objectState, newId] = nextID<ObjectId>(state);
     const [timeState, timestamp] = nextID<Timestamp>(objectState);
+    const player = obj.owner; // Eventually, this should be an input param instead of assumed to be owner
     let next = timeState;
     let moved: GameObject = {
         ...obj,
         id: newId,
         zone: to,
-        controller: obj.owner,
+        controller: player,
         timestamp,
         tapped: false,
         damage: 0,
@@ -68,41 +77,46 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, snapshot?: 
     if (to === "battlefield" && entersWith) {
         moved = { ...moved, ...omitUndefined(entersWith) };
     }
-    const events: GameEvent[] = [];
 
-    next = updateZone(next, obj.owner, obj.zone, (list) => list.filter((x) => x !== id));
-    next = updateZone(next, obj.owner, to, (list) => [...list, newId]);
+    next = updateZone(next, player, obj.zone, (list) => list.filter((x) => x !== id));
+    next = updateZone(next, player, to, (list) => [...list, newId]);
 
-    const effectResult = handleContinuousEffectsOnMove(next, id, obj.zone);
-    if (!effectResult.ok) return null;
-    next = effectResult.state;
-    events.push(...effectResult.events);
+    const extraUpdates = makeExtraStateUpdates(next, player, cause);
+    if (!extraUpdates.ok) return null;
+    next = extraUpdates.state;
 
     next = {
         ...next,
         objects: withEntry(without(next.objects, id), newId, moved),
     };
+
+    const effectResult = handleContinuousEffectsOnMove(next, id, obj.zone);
+    if (!effectResult.ok) return null;
+    next = effectResult.state;
+
     const after = to === "battlefield" ? snapshotObject(next, newId) : undefined;
+
+    const events: GameEvent[] = [];
+    events.push({
+        type: "cardMoved",
+        from: obj.zone,
+        to,
+        oldId: id,
+        newId,
+        owner: player,
+        cause,
+        ...(before !== undefined && { before }),
+        ...(after !== undefined && { after }),
+    });
+    events.push(...addExtraMoveEvents(player, obj.zone, to, cause, id, newId, getCardName(next, newId)));
+    events.push(...effectResult.events);
 
     return {
         state: next,
         newId,
         destination: to,
         enteredBattlefieldSnapshot: after,
-        events: [
-            ...(inputEvents ?? []),
-            {
-                type: "cardMoved",
-                from: obj.zone,
-                to,
-                oldId: id,
-                newId,
-                owner: obj.owner,
-                ...(before !== undefined && { before }),
-                ...(after !== undefined && { after }),
-            },
-            ...events,
-        ],
+        events,
     };
 }
 
@@ -134,7 +148,33 @@ function handleContinuousEffectsOnMove(state: GameState, oldId: ObjectId, from: 
     return ok(state, []);
 }
 
-export function previewEntering(state: GameState, id: ObjectId, entering?: EnteringState): ObjectSnapshot | undefined {
-    const dryRun = moveObject(state, id, "battlefield");
+function addExtraMoveEvents(player: PlayerId, from: Zone, to: Zone, cause: ZoneChangeCause, oldId: ObjectId, newId: ObjectId, cardName: string): readonly GameEvent[] {
+    const events: GameEvent[] = [];
+    if (cause.kind === "draw") {
+        events.push({ type: "cardDrawn", player, card: newId, cardName });
+    } else if (cause.kind === "discard") {
+        events.push({ type: "cardDiscarded", player, card: oldId, cardName, cause: cause.source });
+    } else if (cause.kind === "sacrifice") {
+        events.push({ type: "permanentSacrificed", object: newId, cardName, sourceName: cause.source });
+    } else if (cause.kind === "playLand") {
+        events.push({ type: "landPlayed", player, card: newId, cardName });
+    } else if (cause.kind === "destroy") {
+        events.push({ type: "permanentDestroyed", object: newId, cardName, sourceName: cause.source });
+    }
+    return events;
+}
+
+function makeExtraStateUpdates(state: GameState, player: PlayerId, cause: ZoneChangeCause): ApplyResult {
+    let currentState = state;
+    if (cause.kind === "playLand") {
+        const p = currentState.players[player];
+        if (!p) return fail("Unable to find player");
+        currentState = { ...currentState, players: withEntry(currentState.players, player, { ...p, landsPlayedThisTurn: p.landsPlayedThisTurn + 1 }) };
+    }
+    return ok(currentState, []);
+}
+
+export function previewEntering(state: GameState, event: OfKind<ProposedEvent, "zoneChange">): ObjectSnapshot | undefined {
+    const dryRun = moveObject(state, event.object, "battlefield", event.cause, event.source, event.enteringWith);
     return dryRun?.enteredBattlefieldSnapshot;
 }

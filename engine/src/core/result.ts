@@ -15,8 +15,6 @@ export const fail = (error: string): Failure => ({ ok: false, error });
 export const ok = (state: GameState, events: readonly GameEvent[], changesMade?: boolean): ApplyResult =>
     changesMade === undefined ? { ok: true, state, events } : { ok: true, state, events, changesMade };
 
-
-
 export function applySequentially(state: GameState, steps: readonly ((state: GameState) => ApplyResult)[]): ApplyResult {
     let currentState = state;
     const events: GameEvent[] = [];
@@ -31,3 +29,31 @@ export function applySequentially(state: GameState, steps: readonly ((state: Gam
     }
     return ok(currentState, events, changesMade);
 }
+
+export type FlowResult<T extends object = {}> =
+    | (Readonly<{ ok: true; status: "completed"; state: GameState; events: readonly GameEvent[] }> & T)
+    | Readonly<{ ok: true; status: "waiting"; state: GameState; events: readonly GameEvent[] }>
+    | Failure;
+
+export function done(state: GameState, events?: readonly GameEvent[]): FlowResult;
+export function done<T extends object>(
+    state: GameState,
+    events: readonly GameEvent[],
+    extras: T,
+): FlowResult<T>;
+export function done(
+    state: GameState,
+    events: readonly GameEvent[] = [],
+    extras: object = {},
+): FlowResult<object> {
+    return { ok: true, status: "completed", state, events, ...extras };
+}
+export function doneFromApply<T extends object>(result: ApplyResult): FlowResult<T> {
+    return result.ok ? done(result.state, result.events) : result;
+}
+
+
+export function ask<T extends object>(state: GameState, events: readonly GameEvent[] = []): FlowResult<T> {
+    if (!state.pending) return { ok: false, error: "ask() requires a pending decision" };
+    return { ok: true, status: "waiting", state, events };
+};

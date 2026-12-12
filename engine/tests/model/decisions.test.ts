@@ -5,8 +5,8 @@ import type { CardDefinition } from "../../src/model/cardDefinition";
 import { type Answer, chooseMany, chooseOne, indexChoice, resolveChooseAnswer, resolveYesNoAnswer, validateAnswer, yesNo } from "../../src/model/decisions";
 import { cardDefId, type DecisionId, playerId, type PlayerId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";
-import { drawCard } from "../../src/rules/draw";
 import { createGame } from "../../src/setup";
+import { drawCard } from "../helpers";
 
 
 const alice = playerId("alice");

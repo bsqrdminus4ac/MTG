@@ -1,4 +1,4 @@
-import { createGame, drawCard, moveObject, playerId, withPriorityDecision, type CardDefId, type GameState } from "@mtg/engine";
+import { createGame, drawCardResult, moveObject, playerId, withPriorityDecision, type CardDefId, type GameState } from "@mtg/engine";
 
 import {
     ALL_DEFINITIONS,
@@ -14,18 +14,18 @@ import {
     drake,
     dustyFilter,
     forest,
-    gloriousAnthem,
     giantGrowth,
+    gloriousAnthem,
     grove,
-    island,
     infusion,
+    island,
     llanowar,
     manaBargain,
     medallion,
     mountain,
     painfulPeak,
-    plains,
     pitchBolt,
+    plains,
     pyroAdept,
     reclamation,
     sacOutlet,
@@ -34,8 +34,8 @@ import {
     skeins,
     swamp,
     taxSphere,
-    treasureChest,
     tollBooth,
+    treasureChest,
     visionarySprite,
     wingSplicer,
 } from "@mtg/definitions";
@@ -54,7 +54,11 @@ export function newDemoGame(): GameState {
         { id: BOB, deck: deck() },
     ]);
     for (const player of [ALICE, BOB]) {
-        for (let i = 0; i < 7; i++) state = drawCard(state, player).state;
+        for (let i = 0; i < 7; i++) {
+            const result = drawCardResult(state, player);
+            if (!result.ok) throw new Error("Unable to draw card");
+            state = result.state;
+        }
     }
     // Drawing happened outside the engine's turn flow, so ask the opening question again.
     return withPriorityDecision(state);
@@ -78,7 +82,7 @@ export function activationTestGame(): GameState {
         for (const card of cards) {
             const cardInLibrary = state.players[player]?.library.find((id) => state.objects[id]?.definitionId === card.id);
             if (cardInLibrary === undefined) throw new Error(`Missing ${card.name} in ${player}'s library`);
-            const moved = moveObject(state, cardInLibrary, "battlefield");
+            const moved = moveObject(state, cardInLibrary, "battlefield", { kind: "effect" });
             if (!moved) throw new Error(`Unable to move ${card.name} to the battlefield`);
             state = moved.state;
         }
@@ -118,14 +122,18 @@ export function triggeredAbilityTestGame(): GameState {
         for (const card of battlefield) {
             const cardInLibrary = state.players[player]?.library.find((id) => state.objects[id]?.definitionId === card.id);
             if (cardInLibrary === undefined) throw new Error(`Missing ${card.name} in ${player}'s library`);
-            const moved = moveObject(state, cardInLibrary, "battlefield");
+            const moved = moveObject(state, cardInLibrary, "battlefield", { kind: "effect" });
             if (!moved) throw new Error(`Unable to move ${card.name} to the battlefield`);
             state = moved.state;
         }
     }
 
     for (const player of [ALICE, BOB]) {
-        for (let i = 0; i < 5; i++) state = drawCard(state, player).state;
+        for (let i = 0; i < 5; i++) {
+            const result = drawCardResult(state, player);
+            if (!result.ok) throw new Error("Unable to draw card");
+            state = result.state;
+        }
     }
 
     state = {
@@ -161,11 +169,14 @@ export function continuousAbilityTestGame(): GameState {
     );
 
     for (const { player, battlefield, hand } of players) {
-        for (const [cards, zone] of [[battlefield, "battlefield"], [hand, "hand"]] as const) {
+        for (const [cards, zone] of [
+            [battlefield, "battlefield"],
+            [hand, "hand"],
+        ] as const) {
             for (const card of cards) {
                 const cardInLibrary = state.players[player]?.library.find((id) => state.objects[id]?.definitionId === card.id);
                 if (cardInLibrary === undefined) throw new Error(`Missing ${card.name} in ${player}'s library`);
-                const moved = moveObject(state, cardInLibrary, zone);
+                const moved = moveObject(state, cardInLibrary, zone, { kind: "effect" });
                 if (!moved) throw new Error(`Unable to move ${card.name} to ${zone}`);
                 state = moved.state;
             }
@@ -205,11 +216,14 @@ export function costTestGame(): GameState {
     );
 
     for (const { player, battlefield, hand } of players) {
-        for (const [cards, zone] of [[battlefield, "battlefield"], [hand, "hand"]] as const) {
+        for (const [cards, zone] of [
+            [battlefield, "battlefield"],
+            [hand, "hand"],
+        ] as const) {
             for (const card of cards) {
                 const cardInLibrary = state.players[player]?.library.find((id) => state.objects[id]?.definitionId === card.id);
                 if (cardInLibrary === undefined) throw new Error(`Missing ${card.name} in ${player}'s library`);
-                const moved = moveObject(state, cardInLibrary, zone);
+                const moved = moveObject(state, cardInLibrary, zone, { kind: "effect" });
                 if (!moved) throw new Error(`Unable to move ${card.name} to ${zone}`);
                 state = moved.state;
             }

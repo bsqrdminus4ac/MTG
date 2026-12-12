@@ -19,6 +19,7 @@ type StepEvent =
           oldId: ObjectId;
           newId: ObjectId;
           owner: PlayerId;
+          cause: ZoneChangeCause;
           before?: ObjectSnapshot; // only when `from` is a look-back zone
           after?: ObjectSnapshot; // only when `to === "battlefield"`
       }>;
@@ -59,7 +60,7 @@ type CombatEvent =
 
 type RulesEvent =
     | Readonly<{ type: "replacementApplied"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string }>
-    | Readonly<{ type: "replacementPrevented"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string }>
+    | Readonly<{ type: "eventSkipped"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string }>
     | Readonly<{ type: "stackEntryFizzles"; id: StackId; entryName: string; reason: "lackOfTargets" | "interveningIf" }>;
 
 
@@ -100,9 +101,9 @@ export type ZoneChangeCause =
     | { kind: "cast" } // to the stack
     | { kind: "playLand" } // special action
     | { kind: "resolution" } // spell leaving the stack after resolving
-    | { kind: "destroy" }
-    | { kind: "sacrifice" }
-    | { kind: "discard" }
+    | { kind: "destroy"; source: string }
+    | { kind: "sacrifice"; source: string }
+    | { kind: "discard"; source: string }
     | { kind: "draw" }
     | { kind: "stateBasedAction"; check: "zeroToughness" | "lethalDamage" | "zeroLoyalty" }
     | { kind: "effect" };               // generic put/exile/return by an effect, for later

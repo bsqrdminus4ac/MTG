@@ -1,6 +1,8 @@
-import { capitalize } from "../core/util";
+import { capitalize, type OfKind } from "../core/util";
 import type { Ability } from "./abilities";
 import type { AppliedEffect } from "./continuous";
+import type { ProposedEvent } from "./events";
+import type { ObjectId, PlayerId } from "./ids";
 import type { ManaType } from "./mana";
 import type { Comparison, ObjectPredicate, PlayerPredicate, Predicate, StackPredicate } from "./predicates";
 import type { Binding, EvalScope, ObjectSnapshot, Target } from "./state";
@@ -59,8 +61,17 @@ export type PrimitiveEffect =
     | Readonly<{ kind: "gainLife"; who: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "loseLife"; who: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "destroy"; target: EffectTarget }>
-    | Readonly<{ kind: "addMana"; mana: { kind: "mana"; type: ManaType } | BindingRef; amount: Amount }>
+    | Readonly<{ kind: "addMana"; mana: { kind: "mana"; type: ManaType } | BindingRef; amount: Amount }> // Eventually this should support adding multiple types in different amounts in a single event
     | Readonly<{ kind: "discard"; cards: BindingRef }>
+    | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>;
+
+export type PrimitiveEffectOperation =
+    | Readonly<{ kind: "changeZone"; event: OfKind<ProposedEvent, "zoneChange"> }>
+    | Readonly<{ kind: "damageObject"; to: ObjectId; amount: number }>
+    | Readonly<{ kind: "damagePlayer"; to: PlayerId; amount: number }>
+    | Readonly<{ kind: "gainLife"; who: PlayerId; amount: number }>
+    | Readonly<{ kind: "loseLife"; who: PlayerId; amount: number }>
+    | Readonly<{ kind: "addMana"; mana: { type: ManaType; amount: number }[] }>
     | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>;
 
 export const primitiveEffectKinds = {
@@ -80,7 +91,6 @@ type InternalEffect = Readonly<{ kind: "setBinding"; bindAs: string; value: Bind
 export type Effect = ControlFlowEffect | PrimitiveEffect | InternalEffect;
 
 export const isPrimitiveEffect = (effect: Effect): effect is PrimitiveEffect => Object.hasOwn(primitiveEffectKinds, effect.kind);
-
 
 export function abilityText(ability: Ability, sourceName: string): string {
     if (ability.kind === "keyword") {
@@ -110,5 +120,5 @@ export interface EffectContext extends EvalScope {
     readonly legalTargets: readonly (readonly boolean[])[]; // per target index, computed once when resolution starts
     readonly sourceSnapshot: ObjectSnapshot;
     readonly sourceDescription: string; // for logging purposes, e.g. "the activated ability of [card name]"
-    readonly resumeAs: "stack" | "mana"; // whether the effect is resolving as part of a stack entry or a mana ability
+    readonly resumeAs: "stack" | "mana" | "replacement"; // whether the effect is resolving as part of a stack entry or a mana ability
 }

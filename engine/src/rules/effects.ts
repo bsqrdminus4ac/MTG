@@ -1,81 +1,83 @@
-import { applySequentially, fail, goodResult, type ApplyResult, type Result } from "../core/result";
+import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
 import { assertNever } from "../core/util";
 import { getCardName } from "../model/characteristics";
 import type { ObjectMatch, PlayerMatch } from "../model/continuous";
-import type { EffectContext, EffectTarget, PlayerRef, PrimitiveEffect } from "../model/effects";
+import type { EffectContext, EffectTarget, PlayerRef, PrimitiveEffect, PrimitiveEffectOperation } from "../model/effects";
+import type { ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import type { ManaType } from "../model/mana";
 import { getRemainingPlayersInTurnOrder, type GameState, type Target } from "../model/state";
 import { getChoiceBinding, getObjectIdsFromBinding } from "./bindings";
 import { resolveAmount } from "./conditions";
 import { addContinuousEffect } from "./continuousEffects";
-import { drawCardResult } from "./draw";
-import { addManaEffect, damageObject, damagePlayer, destroyPermanent, discardCard, gainLife, loseLife } from "./primitives";
+import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";
+import { changeZone } from "./zoneChange";
 
-export function executePrimitiveEffect(state: GameState, ctx: EffectContext, effect: PrimitiveEffect): ApplyResult {
+export type PrimitiveEffectProposal = { kind: "inline"; operation: PrimitiveEffectOperation } | { kind: "proposed"; event: ProposedEvent };
+
+export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, effect: PrimitiveEffect): Result<PrimitiveEffectProposal[]> {
     switch (effect.kind) {
         case "damage": {
             const a = resolveAmount(state, ctx, effect.amount);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.to, (targets) => {
-                return applySequentially(
-                    state,
-                    targets.map((target): ((s: GameState) => ApplyResult) => {
-                        if (target.kind === "player") return (s) => damagePlayer(s, target.id, ctx.sourceSnapshot, a.value, false);
-                        if (target.kind === "object") return (s) => damageObject(s, target.id, ctx.sourceSnapshot, a.value, false);
-                        return () => fail("Damage cannot be dealt to spells/abilities on the stack");
-                    }),
-                );
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind === "player") proposed.push({ kind: "inline", operation: { kind: "damagePlayer", amount: a.value, to: target.id } });
+                    else if (target.kind === "object") proposed.push({ kind: "inline", operation: { kind: "damageObject", amount: a.value, to: target.id } });
+                    else return fail("Damage cannot be dealt to spells/abilities on the stack");
+                }
+                return goodResult(proposed);
             });
         }
         case "draw": {
             const a = resolveAmount(state, ctx, effect.count);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.who, (targets) => {
-                return applySequentially(
-                    state,
-                    targets.flatMap((target) => {
-                        if (target.kind !== "player") return () => fail("Only players can draw cards");
-                        return Array.from({ length: a.value }, () => (s) => drawCardResult(s, target.id));
-                    }),
-                );
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind !== "player") return fail("Only players can draw cards");
+                    for (let i = 0; i < a.value; i++) proposed.push({ kind: "proposed", event: { kind: "draw", player: target.id } });
+                }
+                return goodResult(proposed);
             });
         }
         case "gainLife": {
             const a = resolveAmount(state, ctx, effect.amount);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.who, (targets) => {
-                return applySequentially(
-                    state,
-                    targets.map((target) => {
-                        if (target.kind !== "player") return () => fail("Only players can gain life");
-                        return (s) => gainLife(s, target.id, a.value);
-                    }),
-                );
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind !== "player") return fail("Only players can gain life");
+                    proposed.push({ kind: "inline", operation: { kind: "gainLife", who: target.id, amount: a.value } });
+                }
+                return goodResult(proposed);
             });
         }
         case "loseLife": {
             const a = resolveAmount(state, ctx, effect.amount);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.who, (targets) => {
-                return applySequentially(
-                    state,
-                    targets.map((target) => {
-                        if (target.kind !== "player") return () => fail("Only players can lose life");
-                        return (s) => loseLife(s, target.id, a.value);
-                    }),
-                );
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind !== "player") return fail("Only players can lose life");
+                    proposed.push({ kind: "inline", operation: { kind: "loseLife", who: target.id, amount: a.value } });
+                }
+                return goodResult(proposed);
             });
         }
         case "destroy": {
             return withTargets(state, ctx, effect.target, (targets) => {
-                return applySequentially(
-                    state,
-                    targets.map((target) => {
-                        if (target.kind === "object") return (s) => destroyPermanent(s, target.id, ctx.sourceSnapshot, ctx.sourceDescription);
-                        return () => fail("Destroying non-permanents has not been implemented yet");
-                    }),
-                );
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind === "object")
+                        proposed.push({
+                            kind: "proposed",
+                            event: { kind: "zoneChange", object: target.id, from: "battlefield", to: "graveyard", cause: { kind: "destroy", source: ctx.sourceDescription } },
+                        });
+                    else return fail("Destroying non-permanents has not been implemented yet");
+                }
+                return goodResult(proposed);
             });
         }
         case "addMana": {
@@ -90,36 +92,77 @@ export function executePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             } else {
                 manaTypes = [effect.mana.type];
             }
-            return applySequentially(
-                state,
-                manaTypes.map((manaType) => () => addManaEffect(state, ctx.controller, manaType, a.value)),
-            );
+            const proposal: PrimitiveEffectProposal = { kind: "inline", operation: { kind: "addMana", mana: manaTypes.map((manaType) => ({ type: manaType, amount: a.value })) } };
+            return goodResult([proposal]);
         }
         case "discard": {
             const cards = getObjectIdsFromBinding(ctx.bindings, effect.cards.name);
             if (!cards.ok) return cards;
-            const cause = `${ctx.controller}'s ${ctx.sourceSnapshot ? ctx.sourceSnapshot.chars.name : getCardName(state, ctx.source)}`;
-            return applySequentially(
-                state,
-                cards.value.map((card) => (s) => discardCard(s, card, cause)),
+            return goodResult(
+                cards.value.map((card) => ({
+                    kind: "proposed",
+                    event: {
+                        kind: "zoneChange",
+                        object: card,
+                        from: "hand",
+                        to: "graveyard",
+                        cause: { kind: "discard", source: `${ctx.controller}'s ${ctx.sourceSnapshot ? ctx.sourceSnapshot.chars.name : getCardName(state, ctx.source)}` },
+                    },
+                })),
             );
         }
         case "applyContinuousEffect": {
-            let affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | ObjectMatch | PlayerMatch;
-            if (effect.template.affects.kind === "target") {
-                const targets = resolveEffectTargets(state, ctx, effect.template.affects.target);
-                if (!targets.ok) return targets;
-                affects = { kind: "objects", ids: targets.value.flatMap((t) => (t.kind === "object" ? t.id : [])) };
-            } else {
-                affects = effect.template.affects;
-            }
-            return addContinuousEffect(state, ctx, { ...effect.template, affects });
+            return goodResult([{ kind: "inline", operation: { kind: "applyContinuousEffect", template: effect.template } }]);
         }
         default:
             return assertNever(effect);
     }
 }
 
+export function executeInlineOperation(state: GameState, ctx: EffectContext, operation: PrimitiveEffectOperation): ApplyResult {
+    switch (operation.kind) {
+        case "changeZone":
+            const moveResult = changeZone(state, operation.event);
+            if (!moveResult) return ok(state, []); // Potentially want to fail loudly if certain movements fail due to card no longer existing
+            return ok(moveResult.state, moveResult.events);
+        case "damageObject":
+            return damageObject(state, operation.to, ctx.sourceSnapshot, operation.amount, false);
+        case "damagePlayer":
+            return damagePlayer(state, operation.to, ctx.sourceSnapshot, operation.amount, false);
+        case "gainLife":
+            return gainLife(state, operation.who, operation.amount);
+        case "loseLife":
+            return loseLife(state, operation.who, operation.amount);
+        case "addMana":
+            return applySequentially(
+                state,
+                operation.mana.map((mana) => (currentState) => addManaEffect(currentState, ctx.controller, mana.type, mana.amount)),
+            );
+        case "applyContinuousEffect":
+            let affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | ObjectMatch | PlayerMatch;
+            if (operation.template.affects.kind === "target") {
+                const targets = resolveEffectTargets(state, ctx, operation.template.affects.target);
+                if (!targets.ok) return targets;
+                affects = { kind: "objects", ids: targets.value.flatMap((t) => (t.kind === "object" ? t.id : [])) };
+            } else {
+                affects = operation.template.affects;
+            }
+            return addContinuousEffect(state, ctx, { ...operation.template, affects });
+        default:
+            return assertNever(operation);
+    }
+}
+
+export function executeFinalProposedEvent(state: GameState, ctx: EffectContext, event: ProposedEvent): ApplyResult {
+    switch (event.kind) {
+        case "draw":
+            return fail("Draw events should always be replaced with zone change events");
+        case "zoneChange":
+            return executeInlineOperation(state, ctx, { kind: "changeZone", event });
+        default:
+            return assertNever(event);
+    }
+}
 
 //#region Helpers
 
@@ -172,9 +215,9 @@ function targetsFromBinding(ctx: EffectContext, name: string): Result<Target[]> 
     return goodResult(targets);
 }
 
-function withTargets(state: GameState, ctx: EffectContext, t: EffectTarget, run: (targets: readonly Target[]) => ApplyResult): ApplyResult {
+function withTargets(state: GameState, ctx: EffectContext, t: EffectTarget, run: (targets: readonly Target[]) => Result<PrimitiveEffectProposal[]>): Result<PrimitiveEffectProposal[]> {
     const targets = resolveEffectTargets(state, ctx, t);
-    return targets.ok ? run(targets.value) : fail(targets.error);
+    return targets.ok ? run(targets.value) : badResult(targets.error);
 }
 
 //#endregion

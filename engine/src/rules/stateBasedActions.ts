@@ -1,30 +1,30 @@
-import { type ApplyResult, applySequentially, fail, ok } from "../core/result";
+import { type ApplyResult, fail, ok } from "../core/result";
 import { withEntry } from "../core/util";
+import { beginReplacement } from "../flow/replacement";
 import { snapshotObject } from "../model/characteristics";
-import type { GameEvent } from "../model/events";
+import type { EffectContext } from "../model/effects";
+import type { GameEvent, ProposedEvent } from "../model/events";
 import type { ObjectId } from "../model/ids";
 import type { GameState, ObjectSnapshot } from "../model/state";
-import { changeZone } from "./zoneChange";
+import { proposeZoneChange } from "./zoneChange";
 
 export function checkStateBasedActions(state: GameState, eventsSoFar: GameEvent[]): ApplyResult {
-    const nextState = applySequentially(state, [
-        checkFor0Life,
-        checkDrawFromEmptyLibrary,
-        checkPoison,
-        clearTokens,
-        checkFor0Toughness,
-        checkForLethalDamage,
-        checkFor0Loyalty,
-        combinePlusMinusCounters,
-        checkForWinner,
-    ]);
-    if (!nextState.ok) return nextState;
-
-    if (nextState.changesMade && !nextState.state.winner) {
-        eventsSoFar.push(...nextState.events);
-        return checkStateBasedActions(nextState.state, eventsSoFar);
+    const checks = [checkFor0Life, checkDrawFromEmptyLibrary, checkPoison, clearTokens, checkFor0Toughness, checkForLethalDamage, checkFor0Loyalty, combinePlusMinusCounters, checkForWinner];
+    let currentState = state;
+    let changesMade = false;
+    for (const check of checks) {
+        const result = check(currentState);
+        if (!result.ok) return result;
+        currentState = result.state;
+        eventsSoFar.push(...result.events);
+        changesMade = result.changesMade || changesMade;
+        if (currentState.pending || currentState.winner) return ok(currentState, eventsSoFar);
     }
-    return ok(nextState.state, [...eventsSoFar, ...nextState.events]);
+
+    if (changesMade && !currentState.winner) {
+        return checkStateBasedActions(currentState, eventsSoFar);
+    }
+    return ok(currentState, eventsSoFar, changesMade);
 }
 
 function checkForWinner(state: GameState): ApplyResult {
@@ -99,8 +99,6 @@ function clearTokens(state: GameState): ApplyResult {
 //TODO: Spell copying
 
 function checkFor0Toughness(state: GameState): ApplyResult {
-    let currentState = state;
-    const events: GameEvent[] = [];
     const idsToMove: ObjectSnapshot[] = [];
     for (const id of state.battlefield) {
         const obj = state.objects[id];
@@ -111,14 +109,26 @@ function checkFor0Toughness(state: GameState): ApplyResult {
             idsToMove.push(snapshot);
         }
     }
+    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
     for (const snapshot of idsToMove) {
         // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
-        const result = changeZone(currentState, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroToughness" }, snapshot);
-        if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
-        currentState = result.state;
-        events.push(...result.events);
+        const event = proposeZoneChange(state, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroToughness" }, snapshot);
+        if (!event) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
+        const ctx: EffectContext = {
+            source: snapshot.id,
+            controller: snapshot.controller,
+            bindings: {},
+            targets: [],
+            legalTargets: [],
+            sourceSnapshot: snapshot,
+            sourceDescription: snapshot.chars.name,
+            resumeAs: "replacement",
+        };
+        moveEvents.push({ event, ctx });
     }
-    return ok(currentState, events, idsToMove.length > 0);
+    const moveResult = beginReplacement(state, moveEvents, { kind: "stateBasedActions" }, []);
+    if (!moveResult.ok) return moveResult;
+    return ok(moveResult.state, moveResult.events, idsToMove.length > 0);
 }
 
 function checkForLethalDamage(state: GameState): ApplyResult {
@@ -134,14 +144,25 @@ function checkForLethalDamage(state: GameState): ApplyResult {
             idsToMove.push(snapshot);
         }
     }
+    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
     for (const snapshot of idsToMove) {
-        // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
-        const result = changeZone(currentState, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "lethalDamage" }, snapshot);
-        if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
-        currentState = result.state;
-        events.push(...result.events);
+        const event = proposeZoneChange(state, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "lethalDamage" }, snapshot);
+        if (!event) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
+        const ctx: EffectContext = {
+            source: snapshot.id,
+            controller: snapshot.controller,
+            bindings: {},
+            targets: [],
+            legalTargets: [],
+            sourceSnapshot: snapshot,
+            sourceDescription: snapshot.chars.name,
+            resumeAs: "replacement",
+        };
+        moveEvents.push({ event, ctx });
     }
-    return ok(currentState, events, idsToMove.length > 0);
+    const moveResult = beginReplacement(state, moveEvents, { kind: "stateBasedActions" }, []);
+    if (!moveResult.ok) return moveResult;
+    return ok(moveResult.state, moveResult.events, idsToMove.length > 0);
 }
 
 //TODO: Deathtouch
@@ -159,14 +180,25 @@ function checkFor0Loyalty(state: GameState): ApplyResult {
             idsToMove.push(snapshot);
         }
     }
+    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
     for (const snapshot of idsToMove) {
-        // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
-        const result = changeZone(currentState, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroLoyalty" }, snapshot);
-        if (!result) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
-        currentState = result.state;
-        events.push(...result.events);
+        const event = proposeZoneChange(state, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroLoyalty" }, snapshot);
+        if (!event) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
+        const ctx: EffectContext = {
+            source: snapshot.id,
+            controller: snapshot.controller,
+            bindings: {},
+            targets: [],
+            legalTargets: [],
+            sourceSnapshot: snapshot,
+            sourceDescription: snapshot.chars.name,
+            resumeAs: "replacement",
+        };
+        moveEvents.push({ event, ctx });
     }
-    return ok(currentState, events, idsToMove.length > 0);
+    const moveResult = beginReplacement(state, moveEvents, { kind: "stateBasedActions" }, []);
+    if (!moveResult.ok) return moveResult;
+    return ok(moveResult.state, moveResult.events, idsToMove.length > 0);
 }
 
 //TODO: Legendary rule

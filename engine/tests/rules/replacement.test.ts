@@ -1,20 +1,21 @@
 import { describe, expect, test } from "vitest";
-import { executeEffect, type StepResult } from "../../src/flow/effects";
+import { type FlowResult } from "../../src/core/result";
+import { applyReplacementDecision, beginReplacement } from "../../src/flow/replacement";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
-import type { EffectContext } from "../../src/model/effects";
+import type { EffectContext, PrimitiveEffect } from "../../src/model/effects";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, playerId, type ObjectId } from "../../src/model/ids";
 import type { ReplacementModification } from "../../src/model/replacement";
-import type { GameState } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
-import { drawCard } from "../../src/rules/draw";
-import { sacrificePermanent } from "../../src/rules/primitives";
+import type { GameState, Target } from "../../src/model/state";
+import { proposeDrawCard } from "../../src/rules/draw";
+import { preparePrimitiveEffect } from "../../src/rules/effects";
 import { checkStateBasedActions } from "../../src/rules/stateBasedActions";
 import { detectTriggers } from "../../src/rules/triggers";
-import { changeZone } from "../../src/rules/zoneChange";
+import { proposeZoneChange } from "../../src/rules/zoneChange";
 import { createGame } from "../../src/setup";
+import { moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");
@@ -49,6 +50,7 @@ const exileReplacement: CardDefinition = {
                         kind: "replace",
                         when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
                         action: { kind: "changeDestination", to: "exile" },
+                        description: "If a creature would die, exile it instead.",
                     },
                 ],
             },
@@ -126,6 +128,7 @@ function enterWithReplacement(id: string, name: string, changes: { tapped?: bool
         kind: "replace",
         when: { kind: "zoneChange", to: "battlefield" },
         action: { kind: "enterWith", changes },
+        description: "",
     });
 }
 
@@ -147,14 +150,10 @@ function setup(creatureDefinition: CardDefinition = bear): { state: GameState; s
     );
     const source = putOnBattlefield(initial, exileReplacement.id);
     const creature = putOnBattlefield(source.state, creatureDefinition.id);
-    return { state: creature.state, source: source.object, creature: creature.object };
+    return { state: { ...creature.state, pending: null }, source: source.object, creature: creature.object };
 }
 
-function setupWithReplacements(
-    replacements: readonly CardDefinition[],
-    creatureDefinition: CardDefinition = bear,
-    sourceController = alice,
-): { state: GameState; creatureCard: ObjectId } {
+function setupWithReplacements(replacements: readonly CardDefinition[], creatureDefinition: CardDefinition = bear, sourceController = alice): { state: GameState; creatureCard: ObjectId } {
     const replacementCards = replacements.map((replacement) => replacement.id);
     const initial = createGame(
         [...replacements, bear, zeroToughnessCreature, diesTriggerCreature],
@@ -173,15 +172,76 @@ function setupWithReplacements(
 }
 
 function enterFromLibrary(state: GameState, card: ObjectId) {
-    const result = changeZone(state, card, "battlefield", { kind: "effect" });
-    if (!result) throw new Error("Expected the card to enter the battlefield");
+    const snapshot = snapshotObject(state, card);
+    if (!snapshot) throw new Error("Expected the entering card to have a snapshot");
+    const event = proposeZoneChange(state, card, "battlefield", { kind: "effect" }, snapshot);
+    if (!event) throw new Error("Expected the card to enter the battlefield");
+    const result = beginReplacement(
+        state,
+        [
+            {
+                event,
+                ctx: {
+                    source: card,
+                    controller: snapshot.controller,
+                    bindings: {},
+                    targets: [],
+                    legalTargets: [],
+                    sourceSnapshot: snapshot,
+                    sourceDescription: snapshot.chars.name,
+                    resumeAs: "replacement",
+                },
+            },
+        ],
+        { kind: "spellResolved" },
+        [],
+    );
+    if (!result.ok) throw new Error(result.error);
+    let currentState = result.state;
+    const events = [...result.events];
+    while (currentState.replacement && currentState.pending?.kind === "choose" && currentState.pending.then.kind === "chooseReplacementEffect") {
+        const choice = currentState.pending.options[0];
+        if (!choice) throw new Error("Expected a replacement effect choice");
+        const selected = applyReplacementDecision(currentState, [choice]);
+        if (!selected.ok) throw new Error(selected.error);
+        currentState = selected.state;
+        events.push(...selected.events);
+    }
+    if (currentState.replacement) throw new Error("Expected replacement processing to complete");
+    const moved = events.find((event) => event.type === "cardMoved" && event.oldId === card);
+    if (!moved || moved.type !== "cardMoved") throw new Error("Expected the card to enter the battlefield");
+    return { state: currentState, events, newId: moved.newId };
+}
+
+function complete(result: FlowResult) {
+    if (!result.ok) throw new Error(result.error);
+    if (result.status === "waiting") throw new Error("Expected the effect to complete");
     return result;
 }
 
-function complete(result: StepResult) {
-    if (!result.ok) throw new Error(result.error);
-    if (result.waiting) throw new Error("Expected the effect to complete");
-    return result;
+function effectContext(state: GameState, source: ObjectId, targets: readonly (readonly Target[])[] = [], resumeAs: EffectContext["resumeAs"] = "stack"): EffectContext {
+    const sourceSnapshot = snapshotObject(state, source);
+    if (!sourceSnapshot) throw new Error("Expected effect source snapshot");
+    return {
+        source,
+        controller: sourceSnapshot.controller,
+        bindings: {},
+        targets,
+        legalTargets: targets.map((spec) => spec.map(() => true)),
+        sourceSnapshot,
+        sourceDescription: "an effect",
+        resumeAs,
+    };
+}
+
+function resolvePrimitiveThroughReplacement(state: GameState, ctx: EffectContext, effect: PrimitiveEffect) {
+    const prepared = preparePrimitiveEffect(state, ctx, effect);
+    if (!prepared.ok) throw new Error(prepared.error);
+    const proposals = prepared.value.map((proposal) => {
+        if (proposal.kind !== "proposed") throw new Error("Expected primitive effect to propose an event");
+        return { event: proposal.event, ctx };
+    });
+    return complete(beginReplacement(state, proposals, { kind: "resolveEffect" }));
 }
 
 function expectExiled(state: GameState, creature: ObjectId, definition: CardDefinition, events: readonly GameEvent[]): void {
@@ -196,20 +256,8 @@ function expectExiled(state: GameState, creature: ObjectId, definition: CardDefi
 describe("creature death replacement", () => {
     test("exiles a creature destroyed by an effect", () => {
         const { state, source, creature } = setup();
-        const sourceSnapshot = snapshotObject(state, source);
-        if (!sourceSnapshot) throw new Error("Expected replacement source snapshot");
-        const context: EffectContext = {
-            source,
-            controller: alice,
-            targets: [[{ kind: "object", id: creature }]],
-            legalTargets: [[true]],
-            sourceSnapshot,
-            sourceDescription: "an effect",
-            resumeAs: "stack",
-            bindings: {},
-        };
-
-        const result = complete(executeEffect(state, context, { kind: "destroy", target: { kind: "target", spec: 0 } }));
+        const context = effectContext(state, source, [[{ kind: "object", id: creature }]]);
+        const result = resolvePrimitiveThroughReplacement(state, context, { kind: "destroy", target: { kind: "target", spec: 0 } });
 
         expectExiled(result.state, creature, bear, result.events);
     });
@@ -224,12 +272,10 @@ describe("creature death replacement", () => {
 
     test("exiles a creature that is sacrificed", () => {
         const { state, source, creature } = setup();
-        const sourceSnapshot = snapshotObject(state, source);
-        if (!sourceSnapshot) throw new Error("Expected replacement source snapshot");
-
-        const result = sacrificePermanent(state, creature, sourceSnapshot);
-        if (!result.ok) throw new Error(result.error);
-
+        const event = proposeZoneChange(state, creature, "graveyard", { kind: "sacrifice", source: "an effect" });
+        if (!event) throw new Error("Expected sacrifice to propose a zone change");
+        const context = effectContext(state, source, [], "replacement");
+        const result = complete(beginReplacement(state, [{ event, ctx: context }], { kind: "resolveEffect" }));
         expectExiled(result.state, creature, bear, result.events);
     });
 
@@ -267,19 +313,8 @@ describe("creature death replacement", () => {
 
     test("does not trigger a dies ability when the destination is replaced", () => {
         const { state, source, creature } = setup(diesTriggerCreature);
-        const sourceSnapshot = snapshotObject(state, source);
-        if (!sourceSnapshot) throw new Error("Expected replacement source snapshot");
-        const context: EffectContext = {
-            source,
-            controller: alice,
-            targets: [[{ kind: "object", id: creature }]],
-            legalTargets: [[true]],
-            sourceSnapshot,
-            sourceDescription: "an effect",
-            resumeAs: "stack",
-            bindings: {},
-        };
-        const destroyed = complete(executeEffect(state, context, { kind: "destroy", target: { kind: "target", spec: 0 } }));
+        const context = effectContext(state, source, [[{ kind: "object", id: creature }]]);
+        const destroyed = resolvePrimitiveThroughReplacement(state, context, { kind: "destroy", target: { kind: "target", spec: 0 } });
         const detected = detectTriggers(destroyed.state, destroyed.events);
         if (!detected.ok) throw new Error(detected.error);
 
@@ -296,11 +331,14 @@ describe("creature death replacement", () => {
                 kind: "replace",
                 when: { kind: "zoneChange", cause: ["draw"] },
                 action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 3 }] },
+                description: "If a player would draw a card, instead they gain one life",
             },
         );
         const { state } = setupWithReplacements([drawReplacement], bear, bob);
-
-        const result = drawCard(state, alice);
+        const source = state.players[alice]?.library[0];
+        if (!source) throw new Error("Expected an object to use as the draw event context source");
+        const context = effectContext(state, source);
+        const result = complete(beginReplacement(state, [{ event: proposeDrawCard(state, alice), ctx: context }], { kind: "resolveEffect" }));
 
         expect(result.state.players[bob]?.life).toBe(23);
         expect(result.state.players[alice]?.life).toBe(20);

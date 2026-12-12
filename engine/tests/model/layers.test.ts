@@ -7,9 +7,8 @@ import type { Modification, ObjectMatch } from "../../src/model/continuous";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { ObjectPredicate } from "../../src/model/predicates";
 import type { GameState } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
 import { createGame } from "../../src/setup";
-import { makeContinuousEffect } from "../helpers";
+import { makeContinuousEffect, moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("layers-alice");
 const bob = playerId("layers-bob");
@@ -320,7 +319,7 @@ describe("characteristic layers", () => {
 
         const movedAnthem = moveObject(state, anthemInPlay.newId, "graveyard");
         if (!movedAnthem) throw new Error("Expected anthem to move to the graveyard");
-        const stabilized = stabilize(movedAnthem.state, movedAnthem.events);
+        const stabilized = stabilize({ ...movedAnthem.state, pending: null }, movedAnthem.events, alice);
         expect(stabilized.result.ok).toBe(true);
         if (!stabilized.result.ok) throw new Error(stabilized.result.error);
 

@@ -1,18 +1,26 @@
-import { badResult, fail, goodResult, type Result } from "../core/result";
+import { ask, badResult, done, fail, goodResult, type FlowResult, type Result } from "../core/result";
 import { getCardName } from "../model/characteristics";
-import { costHasChoice, type ResolvedCost } from "../model/costs";
+import { costHasChoice, type ResolvedCost, type TotalCost } from "../model/costs";
 import { chooseMany, objectChoice, type Continuation } from "../model/decisions";
 import type { ObjectId, PlayerId } from "../model/ids";
 import type { EvalScope, GameState } from "../model/state";
-import type { TotalCost } from "../rules/costs";
 import { openDecision } from "../rules/pending";
 import { buildDemands, safePicks } from "./castability";
-import { ask, done, type StepResult } from "./effects";
 
 type CostContinuation = "selectCostChoices" | "selectManaCostChoices";
 
-export function buildCostDecision(state: GameState, scope: EvalScope, abilityName: string, costComponents: ResolvedCost, nextChoiceIndex: number, choicesSoFar: readonly (readonly ObjectId[])[], reserved: ReadonlySet<ObjectId>, then: CostContinuation, onCancel: Continuation): StepResult {
-    let nextState: GameState = {...state, pending: null};
+export function buildCostDecision(
+    state: GameState,
+    scope: EvalScope,
+    abilityName: string,
+    costComponents: ResolvedCost,
+    nextChoiceIndex: number,
+    choicesSoFar: readonly (readonly ObjectId[])[],
+    reserved: ReadonlySet<ObjectId>,
+    then: CostContinuation,
+    onCancel: Continuation,
+): FlowResult {
+    let nextState: GameState = { ...state, pending: null };
     const nextChoice = costComponents[nextChoiceIndex];
     if (!nextChoice) return fail("Invalid cost to make selections for");
 
@@ -28,7 +36,7 @@ export function buildCostDecision(state: GameState, scope: EvalScope, abilityNam
                 player: scope.controller,
                 prompt: `Choose ${nextChoice.amount} cards to discard to pay for ${abilityName}`,
                 options: legalChoices.map((o) => objectChoice(o, getCardName(nextState, o, true))),
-                then: nextChoice.bindAs ? {kind: then, bindAs: nextChoice.bindAs } : {kind: then },
+                then: nextChoice.bindAs ? { kind: then, bindAs: nextChoice.bindAs } : { kind: then },
                 onCancel,
             }),
         );
@@ -45,13 +53,13 @@ export function buildCostDecision(state: GameState, scope: EvalScope, abilityNam
                 player: scope.controller,
                 prompt: `Choose ${nextChoice.amount} permanents to sacrifice to pay for ${abilityName}`,
                 options: legalChoices.map((o) => objectChoice(o, getCardName(nextState, o, true))),
-                then: nextChoice.bindAs ? {kind: then, bindAs: nextChoice.bindAs } : {kind: then },
+                then: nextChoice.bindAs ? { kind: then, bindAs: nextChoice.bindAs } : { kind: then },
                 onCancel,
             }),
         );
         return ask(nextState, []);
     }
-    
+
     return done(nextState, []);
 }
 

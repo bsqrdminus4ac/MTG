@@ -1,76 +1,81 @@
-import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
+import { badResult, fail, goodResult, type Result } from "../core/result";
 import { assertNever, type OfKind } from "../core/util";
-import { snapshotObject } from "../model/characteristics";
-import { isPrimitiveEffect, type EffectContext } from "../model/effects";
+import type { ReplacementData } from "../model/continuous";
+import { type Effect } from "../model/effects";
 import type { GameEvent, ProposedEvent } from "../model/events";
+import type { PlayerId } from "../model/ids";
 import type { EnterWithAction } from "../model/replacement";
 import type { EvalScope, GameState } from "../model/state";
 import { resolveAmount } from "./conditions";
-import { executePrimitiveEffect } from "./effects";
 import { choosingPlayer, replacementsAffectingEvent } from "./replacement";
 
-export function applyProposedEvent(state: GameState, proposedEvent: ProposedEvent, outputEvents: GameEvent[]): [ApplyResult, ProposedEvent | null] {
-    const replacements = replacementsAffectingEvent(state, proposedEvent).filter((r) => !proposedEvent.appliedReplacements?.includes(r.key));
+export type ReplacementStep =
+    | { ok: true; kind: "final"; event: ProposedEvent }
+    | { ok: true; kind: "replaced"; now: readonly ProposedEvent[]; then: readonly Effect[]; replacement: ReplacementData; systemEvent: GameEvent }
+    | { ok: true; kind: "needsChoice"; player: PlayerId; options: readonly ReplacementData[] }
+    | { ok: false; error: string };
 
-    // Per CR 616.1, if multiple replacement effects apply to the same event, the affected player chooses the order in which to apply them. For now, we will just apply them in timestamp order.
-    replacements.sort((a, b) => a.timestamp - b.timestamp);
+export function processProposedEvent(state: GameState, proposedEvent: ProposedEvent): ReplacementStep {
+    let [selfReplacements, staticReplacements] = replacementsAffectingEvent(state, proposedEvent);
+    selfReplacements = selfReplacements.filter((r) => !proposedEvent.appliedReplacements?.includes(r.key));
+    staticReplacements = staticReplacements.filter((r) => !proposedEvent.appliedReplacements?.includes(r.key));
 
-    if (replacements.length === 0) {
-        return [ok(state, outputEvents), proposedEvent];
+    if (selfReplacements.length === 0 && staticReplacements.length === 0) {
+        return { ok: true, kind: "final", event: proposedEvent };
     }
-    const replacement = replacements[0];
-    if (!replacement || replacement.modification.kind !== "replace") {
-        return [fail("Invalid replacement to apply"), proposedEvent];
+    const replacementsToConsider = selfReplacements.length > 0 ? selfReplacements : staticReplacements;
+
+    if (replacementsToConsider.length > 1) {
+        const player = choosingPlayer(state, proposedEvent);
+        if (!player) return fail("Invalid player to choose replacement for this event");
+        return { ok: true, kind: "needsChoice", player, options: replacementsToConsider };
     }
+
+    const replacement = replacementsToConsider[0];
+    if (!replacement) return fail("Invalid replacement to apply");
+    return applyReplacementToEvent(state, proposedEvent, replacement);
+}
+
+export function applyReplacementToEvent(state: GameState, proposedEvent: ProposedEvent, replacement: ReplacementData): Exclude<ReplacementStep, { kind: "needsChoice" }> {
+    if (replacement.modification.kind !== "replace") {
+        return fail("Invalid replacement to apply");
+    }
+    const appliedReplacements = [...(proposedEvent.appliedReplacements ?? []), replacement.key];
+    const systemEvent: GameEvent = { type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName };
 
     switch (replacement.modification.action.kind) {
-        case "prevent":
-            outputEvents.push({ type: "replacementPrevented", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName });
-            return [ok(state, outputEvents), null];
+        case "skip":
+            return {
+                ok: true,
+                kind: "replaced",
+                now: [],
+                then: [],
+                replacement,
+                systemEvent: { type: "eventSkipped", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName },
+            };
         case "changeDestination": {
             if (proposedEvent.kind !== "zoneChange") {
-                return [fail("Change destination replacement can only be applied to zone change events"), proposedEvent];
+                return fail("Change destination replacement can only be applied to zone change events");
             }
-            const newEvent: ProposedEvent = { ...proposedEvent, to: replacement.modification.action.to, appliedReplacements: [...(proposedEvent.appliedReplacements ?? []), replacement.key] };
-            outputEvents.push({ type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName });
-            return applyProposedEvent(state, newEvent, outputEvents);
+            const newEvent: ProposedEvent = { ...proposedEvent, to: replacement.modification.action.to, appliedReplacements };
+            return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent };
         }
         case "enterWith": {
             if (proposedEvent.kind !== "zoneChange") {
-                return [fail("Enter with replacement can only be applied to zone change events"), proposedEvent];
+                return fail("Enter with replacement can only be applied to zone change events");
             }
             const updated = updateEntersWith(state, proposedEvent, replacement.modification.action.changes);
             if (!updated.ok) {
-                return [updated, proposedEvent];
+                return updated;
             }
             const newEvent: ProposedEvent = {
                 ...updated.value,
                 appliedReplacements: [...(proposedEvent.appliedReplacements ?? []), replacement.key],
             };
-            outputEvents.push({ type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName });
-            return applyProposedEvent(state, newEvent, outputEvents);
+            return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent };
         }
         case "instead": {
-            const replacementSourceSnapshot = snapshotObject(state, replacement.source);
-            if (!replacementSourceSnapshot) return [fail("Unable to execute replacement effects"), proposedEvent];
-            const ctx: EffectContext = {
-                source: replacement.source,
-                controller: replacement.controller,
-                targets: [],
-                legalTargets: [],
-                sourceSnapshot: replacementSourceSnapshot,
-                sourceDescription: `the replacement effect of ${replacementSourceSnapshot.chars.name} (#${replacement.source})`,
-                resumeAs: "stack",
-                bindings: {}
-            }
-            const result = applySequentially(state, replacement.modification.action.do.map((effect) => (currentState: GameState) => {
-                if (!isPrimitiveEffect(effect)) return fail("Non-primitive effects are not yet supported in replacement effects");
-                return executePrimitiveEffect(currentState, ctx, effect);
-             }));
-             if (!result.ok) return [result, proposedEvent];
-            outputEvents.push({ type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName });
-            outputEvents.push(...result.events);
-            return [ok(result.state, outputEvents), null];
+            return { ok: true, kind: "replaced", now: [], then: replacement.modification.action.do, replacement, systemEvent };
         }
         default:
             return assertNever(replacement.modification.action);
@@ -78,6 +83,7 @@ export function applyProposedEvent(state: GameState, proposedEvent: ProposedEven
 }
 
 function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, "zoneChange">, changes: EnterWithAction): Result<ProposedEvent> {
+    if (event.to !== "battlefield") return goodResult(event);
     let counters: Record<string, number> = { ...event.enteringWith?.counters };
     const controller = choosingPlayer(state, event);
     if (!controller) return badResult("Could not determine controller for replacement");

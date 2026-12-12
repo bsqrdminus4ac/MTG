@@ -1,17 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { applyAction, submitAnswer } from "../../src/engine";
-import { beginResolution } from "../../src/flow/resolution";
 import { payCastingCost } from "../../src/flow/casting";
+import { beginResolution } from "../../src/flow/resolution";
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import type { Cost } from "../../src/model/costs";
-import type { TargetSpec } from "../../src/model/effects";
 import type { Choice } from "../../src/model/decisions";
+import type { TargetSpec } from "../../src/model/effects";
 import { cardDefId, playerId, type ObjectId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
 import { createGame } from "../../src/setup";
-import { moveDefinition } from "../helpers";
+import { moveDefinition, moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bob = playerId("bob");
@@ -718,7 +717,12 @@ describe("casting flows", () => {
 
         const committed = answerYesNo(activated.state, true);
         if (!committed.ok) throw new Error(committed.error);
-        expect(committed.events).toContainEqual(expect.objectContaining({ type: "permanentSacrificed", object: creature.newId }));
+        const sacrificeMove = committed.events.find(
+            (event) => event.type === "cardMoved" && event.oldId === creature.newId && event.to === "graveyard",
+        );
+        expect(sacrificeMove).toBeDefined();
+        if (!sacrificeMove || sacrificeMove.type !== "cardMoved") throw new Error("Expected the creature to move to the graveyard");
+        expect(committed.events).toContainEqual(expect.objectContaining({ type: "permanentSacrificed", object: sacrificeMove.newId }));
     });
 
     test("does not offer a chosen creature's sacrificeSelf mana ability", () => {

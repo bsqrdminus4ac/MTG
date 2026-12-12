@@ -94,7 +94,8 @@ describe("text describers", () => {
             describeModification({
                 kind: "replace",
                 when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
-                action: { kind: "prevent" },
+                action: { kind: "skip" },
+                description: "",
             }),
         ).toBe("prevent the event when a card would move from battlefield to graveyard");
         expect(
@@ -102,6 +103,7 @@ describe("text describers", () => {
                 kind: "replace",
                 when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
                 action: { kind: "changeDestination", to: "exile" },
+                description: "",
             }),
         ).toBe("change the destination to exile when a card would move from battlefield to graveyard");
         expect(
@@ -109,6 +111,7 @@ describe("text describers", () => {
                 kind: "replace",
                 when: { kind: "zoneChange", to: "battlefield" },
                 action: { kind: "enterWith", changes: { tapped: true, counters: { "+1/+1": 2 } } },
+                description: "",
             }),
         ).toBe("enter tapped and with 2 +1/+1 counters when a card would move to battlefield");
         expect(
@@ -117,6 +120,7 @@ describe("text describers", () => {
                 when: { kind: "drawCard", player: { kind: "you" } },
                 action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
                 isOptional: true,
+                description: "",
             }),
         ).toBe("may do you gain 1 life instead when you would draw a card");
     });
@@ -287,11 +291,12 @@ describe("text describers", () => {
         expect(
             describeEvent(state, {
                 type: "replacementApplied",
-                event: { kind: "zoneChange", object: forestObject.id, from: "battlefield", to: "graveyard", cause: { kind: "destroy" } },
+                event: { kind: "zoneChange", object: forestObject.id, from: "battlefield", to: "graveyard", cause: { kind: "destroy", source: "" } },
                 replacement: {
                     kind: "replace",
                     when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
                     action: { kind: "changeDestination", to: "exile" },
+                    description: "",
                 },
                 source: forestObject.id,
                 sourceName: "Rest in Peace",
@@ -300,9 +305,9 @@ describe("text describers", () => {
 
         expect(
             describeEvent(state, {
-                type: "replacementPrevented",
+                type: "eventSkipped",
                 event: { kind: "draw", player: ALICE },
-                replacement: { kind: "replace", when: { kind: "drawCard" }, action: { kind: "prevent" } },
+                replacement: { kind: "replace", when: { kind: "drawCard" }, action: { kind: "skip" }, description: "" },
                 source: forestObject.id,
                 sourceName: "Thoughtleech",
             }),

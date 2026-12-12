@@ -1,4 +1,4 @@
-import { fail, type ApplyResult, type Failure } from "../core/result";
+import { ask, done, fail, type Failure, type FlowResult } from "../core/result";
 import { assertNever, withEntry } from "../core/util";
 import { getCardName } from "../model/characteristics";
 import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation } from "../model/decisions";
@@ -6,30 +6,26 @@ import { isPrimitiveEffect, type Effect, type EffectContext } from "../model/eff
 import type { GameEvent } from "../model/events";
 import { type Binding, type Bindings, type Frame, type GameState } from "../model/state";
 import { evalCondition, resolveAmount } from "../rules/conditions";
-import { executePrimitiveEffect, resolveEffectTargets } from "../rules/effects";
+import { executeInlineOperation, preparePrimitiveEffect, resolveEffectTargets, type PrimitiveEffectProposal } from "../rules/effects";
 import { openDecision } from "../rules/pending";
+import { beginReplacement } from "./replacement";
 
-export const resumeContinuation = (ctx: EffectContext, bindAs: string): Continuation => (ctx.resumeAs === "mana" ? { kind: "resolveManaEffect", bindAs } : { kind: "resolveEffect", bindAs });
+export const resumeContinuation = (ctx: EffectContext, bindAs: string): Continuation => {
+    switch (ctx.resumeAs) {
+        case "mana":
+            return { kind: "resolveManaEffect", bindAs };
+        case "stack":
+            return { kind: "resolveEffect", bindAs };
+        case "replacement":
+            return { kind: "resolveReplacementEffect", bindAs };
+        default:
+            assertNever(ctx.resumeAs);
+    }
+};
 
 export type StepBind = Readonly<{ bindAs: string; value: Binding }>;
 export type StepExtras = Readonly<{ bind?: StepBind; enter?: readonly Frame[] }>;
-
-export type StepResult =
-    | (Readonly<{ ok: true; waiting: false; state: GameState; events: readonly GameEvent[] }> & StepExtras)
-    | Readonly<{ ok: true; waiting: true; state: GameState; events: readonly GameEvent[] }>
-    | Failure;
-
-export const done = (state: GameState, events: readonly GameEvent[] = [], extras: StepExtras = {}): StepResult => ({ ok: true, waiting: false, state, events, ...extras });
-
-export const ask = (state: GameState, events: readonly GameEvent[] = []): StepResult => {
-    if (!state.pending) return { ok: false, error: "ask() requires a pending decision" };
-    return { ok: true, waiting: true, state, events };
-};
-
-export const stepFromApply = (result: ApplyResult): StepResult => {
-    if (!result.ok) return result;
-    return done(result.state, result.events);
-};
+export type StepResult = FlowResult<StepExtras>;
 
 // advances frames until they're empty or an effect asks for a decision
 export function runFrames(
@@ -52,35 +48,81 @@ export function runFrames(
             continue;
         }
 
-        const step = executeEffect(currentState, { ...ctx, bindings }, effect);
-        if (!step.ok) return step;
-        out.push(...step.events);
-        if (step.waiting) return { ok: true, waiting: true, state: step.state, events: out, bindings, frames }; // paused for a decision
+        if (topFrame.operations && topFrame.operationIndex !== undefined) {
+            // We are processing multiple operations for the current frame's effect before we pop it off the list
+            if (topFrame.operationIndex >= topFrame.operations.length) {
+                // We have finished the operations for this frame, advance to the next one
+                frames = [...frames.slice(0, -1), { ...topFrame, pc: topFrame.pc + 1, operations: undefined, operationIndex: undefined }];
+                continue;
+            }
+            const currentOp = topFrame.operations[topFrame.operationIndex];
+            if (!currentOp) return fail("Invalid primitive operation to process");
 
-        bindings = step.bind ? withEntry(bindings, step.bind.bindAs, step.bind.value) : bindings;
-        const advanced = [...frames.slice(0, -1), { ...topFrame, pc: topFrame.pc + 1 }];
-        frames = step.enter ? [...advanced, ...[...step.enter].reverse()] : advanced; // If effect resulted in new nested effects to resolve, add those at the end and reverse them since ones at the end should resolve first
-        currentState = step.state;
+            if (currentOp.kind === "inline") {
+                const result = executeInlineOperation(currentState, ctx, currentOp.operation);
+                if (!result.ok) return result;
+                out.push(...result.events);
+                currentState = result.state;
+            } else {
+                const replacementResult = beginReplacement(currentState, [{ event: currentOp.event, ctx }], { kind: "resolveEffect" }, []);
+                if (!replacementResult.ok) return replacementResult;
+                currentState = replacementResult.state;
+                out.push(...replacementResult.events);
+                if (replacementResult.status === "waiting") {
+                    frames = [...frames.slice(0, -1), { ...topFrame, operationIndex: topFrame.operationIndex + 1 }];
+                    return { ok: true, waiting: true, state: currentState, events: out, frames };
+                }
+            }
+            frames = [...frames.slice(0, -1), { ...topFrame, operationIndex: topFrame.operationIndex + 1 }];
+            continue;
+        }
+
+        const result = executeEffect(currentState, { ...ctx, bindings }, effect);
+        if (!result.ok) return result;
+
+        if (result.kind === "step") {
+            const step = result.result;
+
+            if (!step.ok) return step;
+            out.push(...step.events);
+            if (step.status === "waiting") return { ok: true, waiting: true, state: step.state, events: out, bindings, frames }; // paused for a decision
+
+            bindings = step.bind ? withEntry(bindings, step.bind.bindAs, step.bind.value) : bindings;
+            const advanced = [...frames.slice(0, -1), { ...topFrame, pc: topFrame.pc + 1 }];
+            frames = step.enter ? [...advanced, ...[...step.enter].reverse()] : advanced; // If effect resulted in new nested effects to resolve, add those at the end and reverse them since ones at the end should resolve first
+            currentState = step.state;
+        } else {
+            const operatingFrame: Frame = { ...topFrame, operations: result.operations, operationIndex: 0 };
+            frames = [...frames.slice(0, -1), operatingFrame];
+        }
     }
 }
 
 //#region Effect Execution
 
-export function executeEffect(state: GameState, ctx: EffectContext, effect: Effect): StepResult {
-    if (isPrimitiveEffect(effect)) return stepFromApply(executePrimitiveEffect(state, ctx, effect));
+export function executeEffect(
+    state: GameState,
+    ctx: EffectContext,
+    effect: Effect,
+): { ok: true; kind: "operations"; operations: readonly PrimitiveEffectProposal[] } | { ok: true; kind: "step"; result: StepResult } | Failure {
+    if (isPrimitiveEffect(effect)) {
+        const proposed = preparePrimitiveEffect(state, ctx, effect);
+        if (!proposed.ok) return proposed;
+        return { ok: true, kind: "operations", operations: proposed.value };
+    }
 
     switch (effect.kind) {
         case "choose": {
-            return executeChoiceEffect(state, ctx, effect);
+            return { ok: true, kind: "step", result: executeChoiceEffect(state, ctx, effect) };
         }
         case "askYesNo":
-            return executeYesNoEffect(state, ctx, effect);
+            return { ok: true, kind: "step", result: executeYesNoEffect(state, ctx, effect) };
         case "if":
-            return executeIfEffect(state, ctx, effect);
+            return { ok: true, kind: "step", result: executeIfEffect(state, ctx, effect) };
         case "forEach":
-            return executeForEachEffect(state, ctx, effect);
+            return { ok: true, kind: "step", result: executeForEachEffect(state, ctx, effect) };
         case "setBinding":
-            return done(state, [], { bind: effect });
+            return { ok: true, kind: "step", result: done(state, [], { bind: effect }) };
         default:
             return assertNever(effect);
     }

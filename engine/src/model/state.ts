@@ -1,12 +1,12 @@
-import type { TotalCost } from "../rules/costs";
+import type { PrimitiveEffectProposal } from "../rules/effects";
 import type { AbilityOfKind } from "./abilities";
 import type { CardDefinition, Characteristics } from "./cardDefinition";
-import type { ContinuousEffect } from "./continuous";
-import type { CostComponent } from "./costs";
-import type { ChoiceValue, Decision } from "./decisions";
-import type { Effect } from "./effects";
-import type { GameEvent } from "./events";
-import type { CardDefId, ObjectId, PlayerId, StackId, Timestamp, TriggerId } from "./ids";
+import type { ContinuousEffect, ReplacementData } from "./continuous";
+import type { CostComponent, TotalCost } from "./costs";
+import type { ChoiceValue, Decision, ReplacementContinuation } from "./decisions";
+import type { Effect, EffectContext } from "./effects";
+import type { GameEvent, ProposedEvent } from "./events";
+import type { CardDefId, ObjectId, PlayerId, RulesModKey, StackId, Timestamp, TriggerId } from "./ids";
 import type { ManaPool } from "./mana";
 import type { Step, Zone } from "./vocabulary";
 
@@ -155,6 +155,8 @@ export type CastingInProgress = SpellCast | AbilityCast;
 export interface Frame {
     readonly effects: readonly Effect[];
     readonly pc: number;
+    readonly operations?: readonly PrimitiveEffectProposal[] | undefined;
+    readonly operationIndex?: number | undefined;
 }
 
 export interface ResolutionInProgress {
@@ -198,6 +200,38 @@ export interface PlacingTriggersInProgress {
     };
 }
 
+export interface ReplacementInProgress {
+    pending: readonly { event: ProposedEvent; ctx: EffectContext }[]; // still being checked; each has appliedReplacements
+    ready: readonly { event: ProposedEvent; ctx: EffectContext }[]; // final, waiting to be performed together
+    followUps: readonly {
+        ctx: EffectContext; // includes bindings from the replaced event
+        applied: readonly RulesModKey[];
+        frames: readonly Frame[];
+    }[];
+    currentChoiceEvent?: { event: ProposedEvent; ctx: EffectContext };
+    currentChoices?: readonly ReplacementData[];
+    resume: ReplacementContinuation;
+    bufferedEvents: readonly GameEvent[];
+}
+
+export interface StabilizationInProgress {
+    pendingEvents: readonly GameEvent[];
+    checkedEventCount: number;
+    priorityHolder: PlayerId;
+}
+
+export interface CostPaymentInProgress {
+    payer: PlayerId;
+    sourceSnapshot: ObjectSnapshot;
+    ability: AbilityOfKind<"spell" | "activated">;
+    cost: TotalCost;
+    costChoices: readonly (readonly ObjectId[])[];
+    currentCostIndex: number;
+    bufferedEvents: readonly GameEvent[];
+    bindings: Bindings;
+    resume: "cast" | "mana";
+}
+
 export interface GameState {
     readonly definitions: Readonly<Record<CardDefId, CardDefinition>>;
     readonly objects: Readonly<Record<ObjectId, GameObject>>;
@@ -223,6 +257,9 @@ export interface GameState {
     readonly combat: CombatInProgress | null;
     readonly resolving: ResolutionInProgress | null;
     readonly resolvingMana: ManaResolutionInProgress | null;
+    readonly replacement: ReplacementInProgress | null;
+    readonly stabilization: StabilizationInProgress | null;
+    readonly costPayment: CostPaymentInProgress | null;
 
     readonly pendingTriggers: Readonly<Partial<Record<PlayerId, PendingTrigger[]>>>;
     readonly placingTriggers: PlacingTriggersInProgress | null;

@@ -104,7 +104,7 @@ describe("detectTriggers", () => {
         const permanent = creature("enters", [entersAbility]);
         const initial = game([permanent]);
         const inHand = moveDefinition(initial, alice, permanent, "hand");
-        const entered = moveObject(inHand.state, inHand.newId, "battlefield");
+        const entered = moveObject(inHand.state, inHand.newId, "battlefield", { kind: "effect" });
         if (!entered) throw new Error("Unable to play the permanent");
 
         const entering = detectTriggers(entered.state, entered.events);
@@ -115,7 +115,7 @@ describe("detectTriggers", () => {
         expect(entering.state.pendingTriggers[alice]?.[0]?.event).toEqual(entered.events[0]);
         expect(entered.events[0]?.type === "cardMoved" ? entered.events[0].after : undefined).toEqual(entering.state.pendingTriggers[alice]?.[0]?.lki);
 
-        const died = moveObject(entered.state, entered.newId, "graveyard");
+        const died = moveObject(entered.state, entered.newId, "graveyard", { kind: "effect" });
         if (!died) throw new Error("Unable to move the permanent to the graveyard");
         const leaving = detectTriggers(died.state, died.events);
         expect(leaving.ok).toBe(true);
@@ -126,7 +126,7 @@ describe("detectTriggers", () => {
     test("detects a creature's dies trigger from its last-known information", () => {
         const permanent = creature("dies", [diesAbility]);
         const entered = moveDefinition(game([permanent]), alice, permanent, "battlefield");
-        const died = moveObject(entered.state, entered.newId, "graveyard");
+        const died = moveObject(entered.state, entered.newId, "graveyard", { kind: "effect" });
         if (!died) throw new Error("Unable to move the creature to the graveyard");
 
         const result = detectTriggers(died.state, died.events);

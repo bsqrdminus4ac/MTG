@@ -10,9 +10,10 @@ import { evalCondition } from "../rules/conditions";
 import { getEntryName } from "../rules/stack";
 import { isTargetLegal } from "../rules/targeting";
 import { detectTriggers } from "../rules/triggers";
-import { changeZone } from "../rules/zoneChange";
-import { ask, runFrames } from "./effects";
+import { proposeZoneChange } from "../rules/zoneChange";
+import { runFrames } from "./effects";
 import { givePriorityToActivePlayer } from "./priority";
+import { beginReplacement } from "./replacement";
 
 export function beginResolution(state: GameState): ApplyResult {
     const entry = state.stack[state.stack.length - 1];
@@ -40,22 +41,44 @@ export function beginResolution(state: GameState): ApplyResult {
             bindings: entry.bindings,
         };
         // Intervening if clause no longer valid - entry fizzles
-        if (!isTrue(evalCondition(state, scope, entry.ability.trigger.interveningIf))) fizzleReason = "interveningIf";
+        if (!isTrue(evalCondition(next, scope, entry.ability.trigger.interveningIf))) fizzleReason = "interveningIf";
     }
+
+    const sourceSnapshot = entry.kind === "ability" ? entry.sourceSnapshot : snapshotObject(next, entry.source);
+    if (!sourceSnapshot) return fail("Unable to acquire snapshot of spell's source");
 
     if (fizzleReason) {
         const entryName: string = getEntryName(next, entry);
         if (entry.kind === "spell") {
-            const moved = changeZone(next, entry.source, "graveyard", { kind: "resolution" });
-            if (!moved) return fail("Unable to move fizzled spell to its owner's graveyard");
-            return givePriorityToActivePlayer(moved.state, [{ type: "stackEntryFizzles", id: entry.id, entryName, reason: fizzleReason }, ...moved.events]);
+            const moveEvent = proposeZoneChange(next, entry.source, "graveyard", { kind: "resolution" }, sourceSnapshot);
+            if (!moveEvent) return fail("Unable to move spell after it fizzled");
+            const moved = beginReplacement(
+                next,
+                [
+                    {
+                        event: moveEvent,
+                        ctx: {
+                            source: entry.source,
+                            controller: entry.controller,
+                            bindings: entry.bindings,
+                            targets: [],
+                            legalTargets: [],
+                            resumeAs: "replacement",
+                            sourceSnapshot,
+                            sourceDescription: sourceSnapshot.chars.name,
+                        },
+                    },
+                ],
+                { kind: "spellFizzle" },
+                [{ type: "stackEntryFizzles", id: entry.id, entryName, reason: fizzleReason }],
+            );
+            if (!moved.ok || moved.status === "waiting") return moved;
+            return givePriorityToActivePlayer(moved.state, moved.events);
         } else {
             return givePriorityToActivePlayer(next, [{ type: "stackEntryFizzles", id: entry.id, entryName, reason: fizzleReason }]);
         }
     }
 
-    const sourceSnapshot = entry.kind === "ability" ? entry.sourceSnapshot : snapshotObject(state, entry.source);
-    if (!sourceSnapshot) return fail("Unable to acquire snapshot of spell's source");
     const resolving: ResolutionInProgress = {
         entry,
         frames: [{ effects: entry.ability.effects, pc: 0 }],
@@ -66,7 +89,7 @@ export function beginResolution(state: GameState): ApplyResult {
     return runResolution({ ...next, resolving });
 }
 
-export function runResolution(state: GameState): ApplyResult {
+export function runResolution(state: GameState, events?: readonly GameEvent[]): ApplyResult {
     let currentState: GameState = { ...state, pending: null };
     const resolving = currentState.resolving;
     if (!resolving) return fail("Nothing is resolving");
@@ -87,11 +110,9 @@ export function runResolution(state: GameState): ApplyResult {
 
     if (result.waiting) {
         currentState = { ...result.state, resolving: { ...resolving, frames: result.frames, bindings: result.bindings ?? resolving.bindings } };
-        const triggerState = detectTriggers(currentState, result.events);
-        if (!triggerState.ok) return triggerState;
-        return ask(triggerState.state, triggerState.events);
+        return detectTriggers(currentState, [...(events ?? []), ...result.events]);
     } else {
-        return finishResolution(result.state, result.events);
+        return finishResolution(result.state, [...(events ?? []), ...result.events]);
     }
 }
 
@@ -117,13 +138,33 @@ export function finishResolution(state: GameState, events: readonly GameEvent[])
     if (resolving.entry.kind === "spell" && currentState.objects[resolving.entry.source]?.zone === "stack") {
         const chars = getCharacteristics(currentState, resolving.entry.source);
         if (!chars) return fail("Unable to identify characteristics of resolving spell");
-        out.push({ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) });
+        out.push();
         const dest: Zone = chars.types.some((t) => isPermanentType(t)) ? "battlefield" : "graveyard";
-        const moved = changeZone(currentState, resolving.entry.source, dest, { kind: "resolution" });
-        if (moved) {
-            currentState = moved.state;
-            out.push(...moved.events);
-        }
+        const moveEvent = proposeZoneChange(currentState, resolving.entry.source, dest, { kind: "resolution" });
+        if (!moveEvent) return fail("Unable to move spell off stack on resolution");
+        const moveResult = beginReplacement(
+            currentState,
+            [
+                {
+                    event: moveEvent,
+                    ctx: {
+                        source: resolving.entry.source,
+                        controller: resolving.entry.controller,
+                        bindings: resolving.bindings,
+                        targets: [],
+                        legalTargets: [],
+                        resumeAs: "replacement",
+                        sourceSnapshot: resolving.sourceSnapshot,
+                        sourceDescription: resolving.sourceSnapshot.chars.name,
+                    },
+                },
+            ],
+            { kind: "spellResolved" },
+            [{ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) }],
+        );
+        if (!moveResult.ok || moveResult.status === "waiting") return moveResult;
+        currentState = moveResult.state;
+        out.push(...moveResult.events);
     } else if (resolving.entry.kind === "ability") {
         out.push({ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) });
     }

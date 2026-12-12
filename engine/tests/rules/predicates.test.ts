@@ -5,9 +5,8 @@ import { evalObjectPredicate } from "../../src/model/evalPredicates";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { ObjectPredicate } from "../../src/model/predicates";
 import type { GameState } from "../../src/model/state";
-import { moveObject } from "../../src/model/zones";
 import { createGame } from "../../src/setup";
-import { makeContinuousEffect } from "../helpers";
+import { makeContinuousEffect, moveObjectForTest as moveObject } from "../helpers";
 
 const alice = playerId("alice");
 const bear: CardDefinition = {
