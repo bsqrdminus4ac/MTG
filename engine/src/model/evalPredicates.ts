@@ -1,6 +1,5 @@
 import { goodResult, isTrue, type Result } from "../core/result";
 import { assertNever } from "../core/util";
-import { replacementSubjectSnapshot } from "../rules/replacement";
 import { snapshotObject } from "./characteristics";
 import type { EventOfType, GameEvent, ProposedEvent } from "./events";
 import type { PlayerId } from "./ids";
@@ -20,6 +19,7 @@ import {
     type StackLeaf,
     type StackPredicate,
 } from "./predicates";
+import { replacementSubjectSnapshot } from "./replacement";
 import type { EvalScope, GameState, ObjectSnapshot, StackEntry } from "./state";
 
 export function evalPredicate<T extends { kind: string }>(predicate: Predicate<T>, evalFunc: (leaf: T) => Result<boolean>): Result<boolean> {

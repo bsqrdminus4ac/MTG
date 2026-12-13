@@ -3,9 +3,8 @@ import { assertNever, withEntry } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
 import { getCharacteristics, snapshotObject } from "../model/characteristics";
 import type { Cost, CostComponent, NonManaCost, ResolvedCostComponent, TotalCost } from "../model/costs";
-import type { EffectContext } from "../model/effects";
 import { evalObjectPredicate } from "../model/evalPredicates";
-import type { GameEvent, ProposedEvent } from "../model/events";
+import type { GameEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { combineManaCosts, payMana, type ManaCost } from "../model/mana";
 import type { ObjectPredicate } from "../model/predicates";
@@ -14,9 +13,8 @@ import { getFlagBinding } from "../rules/bindings";
 import { resolveAmount } from "../rules/conditions";
 import { loseLife, tapPermanent } from "../rules/primitives";
 import { getTotalCostModifications } from "../rules/rulesModifications";
-import { proposeZoneChange } from "../rules/zoneChange";
 import { runManaAbilityResolution } from "./manaAbilities";
-import { beginReplacement } from "./replacement";
+import { performZoneChange } from "./replacement";
 
 export function getAbilityCost(state: GameState, source: ObjectId, ability: AbilityOfKind<"spell" | "activated">): Cost | null {
     return ability.kind === "spell" ? (getCharacteristics(state, source)?.cost ?? null) : ability.cost;
@@ -100,7 +98,7 @@ export function startCostPayment(
     costChoices: readonly (readonly ObjectId[])[],
     bindings: Bindings,
     resume: "cast" | "mana",
-    priorEvents: readonly GameEvent[]
+    priorEvents: readonly GameEvent[],
 ): FlowResult {
     let currentState = state;
     let events: readonly GameEvent[] = [...priorEvents];
@@ -135,7 +133,7 @@ export function payCosts(state: GameState): FlowResult {
     }
     const currentCost = state.costPayment.cost.components[state.costPayment.currentCostIndex];
     if (!currentCost) return fail("Invalid cost to pay for");
-    
+
     const payResult = paySingleCost(state, currentCost, state.costPayment);
     if (!payResult.ok || payResult.status === "waiting") return payResult;
 
@@ -150,22 +148,20 @@ export function paySingleCost(state: GameState, cost: ResolvedCostComponent, cos
         }
         case "sacrificeSelf": {
             if (costPayment.ability.kind !== "activated") return done(state, []);
-            const sacEvent = proposeZoneChange(state, costPayment.sourceSnapshot.id, "graveyard", {
-                kind: "sacrifice",
-                source: `to pay for the ${costPayment.ability.kind} ability of ${costPayment.sourceSnapshot.chars.name}`,
-            });
-            if (!sacEvent) return fail("Unable to locate object to sacrifice");
-            const ctx: EffectContext = {
-                source: costPayment.sourceSnapshot.id,
-                controller: costPayment.sourceSnapshot.controller,
-                bindings: costPayment.bindings,
-                targets: [],
-                legalTargets: [],
-                resumeAs: "replacement",
-                sourceSnapshot: costPayment.sourceSnapshot,
-                sourceDescription: costPayment.sourceSnapshot.chars.name,
-            };
-            return beginReplacement(state, [{ event: sacEvent, ctx }], { kind: "payCosts" });
+            return performZoneChange(
+                state,
+                [
+                    {
+                        id: costPayment.sourceSnapshot.id,
+                        to: "graveyard",
+                        cause: {
+                            kind: "sacrifice",
+                            source: `to pay for the ${costPayment.ability.kind} ability of ${costPayment.sourceSnapshot.chars.name}`,
+                        },
+                    },
+                ],
+                { kind: "payCosts" },
+            );
         }
         case "payLife": {
             return doneFromApply(loseLife(state, costPayment.payer, cost.amount, true));
@@ -174,53 +170,25 @@ export function paySingleCost(state: GameState, cost: ResolvedCostComponent, cos
             const selected = costPayment.costChoices[costPayment.currentCostIndex];
             if (!selected) return done(state, []);
             const desc = `to pay for ${costPayment.ability.kind === "spell" ? "" : `the ${costPayment.ability.kind} ability of `} ${costPayment.sourceSnapshot.chars.name}`;
-            const sacEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
-            for (const choice of selected) {
-                const snapshot = snapshotObject(state, choice);
-                if (!snapshot) return fail("Unable to identify object to sacrifice " + desc);
-                const event = proposeZoneChange(state, choice, "graveyard", { kind: "sacrifice", source: desc });
-                if (!event) return fail("Unable to identify object to sacrifice " + desc);
-                sacEvents.push({
-                    event,
-                    ctx: {
-                        source: choice,
-                        controller: snapshot.controller,
-                        bindings: {},
-                        targets: [],
-                        legalTargets: [],
-                        resumeAs: "replacement",
-                        sourceSnapshot: snapshot,
-                        sourceDescription: snapshot.chars.name,
-                    },
-                });
-            }
-            return beginReplacement(state, sacEvents, { kind: "payCosts" });
+            return performZoneChange(
+                state,
+                selected.map((choice) => ({ id: choice, to: "graveyard", cause: { kind: "sacrifice", source: desc } })),
+                { kind: "payCosts" },
+                [],
+                "Unable to identify object to sacrifice " + desc,
+            );
         }
         case "discard": {
             const selected = costPayment.costChoices[costPayment.currentCostIndex];
             const desc = `to pay for ${costPayment.ability.kind === "spell" ? "" : `the ${costPayment.ability.kind} ability of `} ${costPayment.sourceSnapshot.chars.name}`;
             if (!selected) return done(state, []);
-            const discardEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
-            for (const choice of selected) {
-                const snapshot = snapshotObject(state, choice);
-                if (!snapshot) return fail("Unable to identify object to sacrifice " + desc);
-                const event = proposeZoneChange(state, choice, "graveyard", { kind: "discard", source: desc });
-                if (!event) return fail("Unable to identify object to sacrifice " + desc);
-                discardEvents.push({
-                    event,
-                    ctx: {
-                        source: choice,
-                        controller: snapshot.controller,
-                        bindings: {},
-                        targets: [],
-                        legalTargets: [],
-                        resumeAs: "replacement",
-                        sourceSnapshot: snapshot,
-                        sourceDescription: snapshot.chars.name,
-                    },
-                });
-            }
-            return beginReplacement(state, discardEvents, { kind: "payCosts" });
+            return performZoneChange(
+                state,
+                selected.map((choice) => ({ id: choice, to: "graveyard", cause: { kind: "discard", source: desc } })),
+                { kind: "payCosts" },
+                [],
+                "Unable to identify object to discard " + desc,
+            );
         }
         default:
             assertNever(cost);

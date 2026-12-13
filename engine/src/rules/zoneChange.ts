@@ -1,4 +1,4 @@
-import { omitUndefined, type OfKind } from "../core/util";
+import { omitUndefined, withEntry, type OfKind } from "../core/util";
 import type { ProposedEvent, ZoneChangeCause } from "../model/events";
 import type { ObjectId } from "../model/ids";
 import type { GameState, ObjectSnapshot } from "../model/state";
@@ -26,4 +26,28 @@ export function changeZoneNoReplacement(state: GameState, id: ObjectId, to: Zone
     const proposed = proposeZoneChange(state, id, to, cause, snapshot, enteringWith);
     if (!proposed) return null;
     return changeZone(state, proposed, snapshot);
+}
+
+export function proposeZoneChangeForDraw(
+    state: GameState,
+    drawEvent: OfKind<ProposedEvent, "draw">,
+): { success: true; event: OfKind<ProposedEvent, "zoneChange"> } | { success: false; newState: GameState } {
+    const p = state.players[drawEvent.player];
+    if (!p) return { success: false, newState: state };
+
+    const top = p.library[p.library.length - 1];
+    if (top === undefined) {
+        const marked = { ...p, drewFromEmptyLibrary: true };
+        return {
+            success: false,
+            newState: {
+                ...state,
+                players: withEntry(state.players, drawEvent.player, marked),
+            },
+        };
+    }
+
+    const drawZoneChangeEvent = proposeZoneChange(state, top, "hand", { kind: "draw" }); // Maybe pass applied replacements from draw event to zone change event?
+    if (!drawZoneChangeEvent) return { success: false, newState: state };
+    return { success: true, event: drawZoneChangeEvent };
 }

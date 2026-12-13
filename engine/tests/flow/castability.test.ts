@@ -334,6 +334,131 @@ const multipleChoiceManaSource: CardDefinition = {
     ],
 };
 
+const replacementChoiceLand: CardDefinition = {
+    ...creature,
+    id: cardDefId("castability-replacement-choice-land"),
+    name: "Replacement Choice Land",
+    types: ["Land"],
+    power: null,
+    toughness: null,
+    abilities: [
+        {
+            kind: "activated",
+            activateableZones: ["battlefield"],
+            cost: [{ kind: "tapSelf" }],
+            timingRestriction: "instantSpeed",
+            isManaAbility: true,
+            targets: [],
+            effects: [
+                { kind: "draw", who: { kind: "player", who: "controller" }, count: 1 },
+                { kind: "addMana", mana: { kind: "mana", type: "G" }, amount: 1 },
+            ],
+            text: "",
+        },
+    ],
+};
+
+const plainManaLand: CardDefinition = {
+    ...replacementChoiceLand,
+    id: cardDefId("castability-plain-mana-land"),
+    name: "Plain Mana Land",
+    abilities: [
+        {
+            kind: "activated",
+            activateableZones: ["battlefield"],
+            cost: [{ kind: "tapSelf" }],
+            timingRestriction: "instantSpeed",
+            isManaAbility: true,
+            targets: [],
+            effects: [{ kind: "addMana", mana: { kind: "mana", type: "G" }, amount: 1 }],
+            text: "",
+        },
+    ],
+};
+
+const replacementDrawSource = (id: string, name: string, isOptional = false): CardDefinition => ({
+    ...creature,
+    id: cardDefId(id),
+    name,
+    types: ["Enchantment"],
+    power: null,
+    toughness: null,
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            effect: {
+                affects: { kind: "matchingPlayers", filter: { kind: "you" } },
+                modifications: [
+                    {
+                        kind: "replace",
+                        when: { kind: "drawCard", player: { kind: "you" } },
+                        action: {
+                            kind: "instead",
+                            do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }],
+                        },
+                        description: "If you would draw a card, gain 1 life instead.",
+                        ...(isOptional ? { isOptional: true } : {}),
+                    },
+                ],
+            },
+            text: "",
+        },
+    ],
+});
+
+const firstDrawReplacement = replacementDrawSource("castability-first-draw-replacement", "First Draw Replacement");
+const secondDrawReplacement = replacementDrawSource("castability-second-draw-replacement", "Second Draw Replacement");
+const optionalDrawReplacement = replacementDrawSource("castability-optional-draw-replacement", "Optional Draw Replacement", true);
+
+const decisionDrawReplacement: CardDefinition = {
+    ...creature,
+    id: cardDefId("castability-decision-draw-replacement"),
+    name: "Decision Draw Replacement",
+    types: ["Enchantment"],
+    power: null,
+    toughness: null,
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            effect: {
+                affects: { kind: "matchingPlayers", filter: { kind: "you" } },
+                modifications: [
+                    {
+                        kind: "replace",
+                        when: { kind: "drawCard", player: { kind: "you" } },
+                        action: {
+                            kind: "instead",
+                            do: [
+                                {
+                                    kind: "choose",
+                                    chooser: { kind: "player", who: "controller" },
+                                    from: { kind: "manaType", allowed: ["R", "G"] },
+                                    min: 1,
+                                    max: 1,
+                                    bindAs: "replacementMana",
+                                    prompt: "Choose a mana type",
+                                },
+                                { kind: "addMana", mana: { kind: "bound", name: "replacementMana" }, amount: 1 },
+                            ],
+                        },
+                        description: "If you would draw a card, choose and add one mana instead.",
+                    },
+                ],
+            },
+            text: "",
+        },
+    ],
+};
+
+const twoManaSpell: CardDefinition = {
+    ...instant,
+    id: cardDefId("castability-two-mana-spell"),
+    name: "Two Mana Spell",
+    cost: [{ kind: "mana", cost: { generic: 2, pips: [] } }],
+};
+
 const redBlackSpell: CardDefinition = {
     ...optionalTargetSpell,
     id: cardDefId("castability-red-black-spell"),
@@ -493,11 +618,13 @@ describe("castability and activatability options", () => {
         ];
         for (const counts of countPatterns) {
             for (let mask = 0; mask < 1 << (3 * objects.length); mask++) {
-                const demands = counts.map((count, component): Demand => ({
-                    component,
-                    count,
-                    candidates: new Set(objects.filter((_, objectIndex) => mask & (1 << (component * objects.length + objectIndex)))),
-                }));
+                const demands = counts.map(
+                    (count, component): Demand => ({
+                        component,
+                        count,
+                        candidates: new Set(objects.filter((_, objectIndex) => mask & (1 << (component * objects.length + objectIndex)))),
+                    }),
+                );
 
                 for (let component = 0; component < demands.length; component++) {
                     const target = demands[component];
@@ -697,10 +824,7 @@ describe("castability and activatability options", () => {
     });
 
     test("offers only picks that preserve mixed discard and sacrifice costs", () => {
-        let state = game(
-            [mixedCostSpell, artifactCreature, creature, instant],
-            [mixedCostSpell, artifactCreature, creature, instant],
-        );
+        let state = game([mixedCostSpell, artifactCreature, creature, instant], [mixedCostSpell, artifactCreature, creature, instant]);
         const spell = moveDefinition(state, alice, mixedCostSpell, "hand");
         state = spell.state;
         const artifactCreatureOnBattlefield = moveDefinition(state, alice, artifactCreature, "battlefield");
@@ -732,16 +856,11 @@ describe("castability and activatability options", () => {
             answer: { kind: "choose", selected: [`object:${creatureOnBattlefield.newId}`] },
         });
         if (!selectedCreature.ok || selectedCreature.state.pending?.kind !== "choose") throw new Error("Expected an artifact sacrifice decision");
-        expect(selectedCreature.state.pending.options.map((option) => option.value)).toEqual([
-            { kind: "object", id: artifactCreatureOnBattlefield.newId },
-        ]);
+        expect(selectedCreature.state.pending.options.map((option) => option.value)).toEqual([{ kind: "object", id: artifactCreatureOnBattlefield.newId }]);
     });
 
     test("offers spells and activated abilities made affordable by cost-reduction abilities", () => {
-        let state = game(
-            [costReductionSource, unaffordableSpell, unaffordableAbilitySource],
-            [costReductionSource, unaffordableSpell, unaffordableAbilitySource],
-        );
+        let state = game([costReductionSource, unaffordableSpell, unaffordableAbilitySource], [costReductionSource, unaffordableSpell, unaffordableAbilitySource]);
         const spell = moveDefinition(state, alice, unaffordableSpell, "hand");
         state = spell.state;
         const abilitySource = moveDefinition(state, alice, unaffordableAbilitySource, "battlefield");
@@ -757,10 +876,7 @@ describe("castability and activatability options", () => {
     });
 
     test("does not offer spells and activated abilities made unaffordable by cost-increasing abilities", () => {
-        let state = game(
-            [costIncreaseSource, instant, freeAbilitySource],
-            [costIncreaseSource, instant, freeAbilitySource],
-        );
+        let state = game([costIncreaseSource, instant, freeAbilitySource], [costIncreaseSource, instant, freeAbilitySource]);
         const spell = moveDefinition(state, alice, instant, "hand");
         state = spell.state;
         const abilitySource = moveDefinition(state, alice, freeAbilitySource, "battlefield");
@@ -825,6 +941,81 @@ describe("castability and activatability options", () => {
 
         expect(offersCast(atPrecombatMain(unpayableSpell.state), payableSpell.newId)).toBe(true);
         expect(offersCast(atPrecombatMain(unpayableSpell.state), unpayableSpell.newId)).toBe(false);
+    });
+
+    test("considers a land's mana ability when tapping it prompts for a replacement choice", () => {
+        let state = game(
+            [replacementChoiceLand, plainManaLand, firstDrawReplacement, secondDrawReplacement, twoManaSpell],
+            [replacementChoiceLand, plainManaLand, firstDrawReplacement, secondDrawReplacement, twoManaSpell],
+        );
+        const replacementLand = moveDefinition(state, alice, replacementChoiceLand, "battlefield");
+        state = replacementLand.state;
+        const otherLand = moveDefinition(state, alice, plainManaLand, "battlefield");
+        state = otherLand.state;
+        const firstReplacement = moveDefinition(state, alice, firstDrawReplacement, "battlefield");
+        state = firstReplacement.state;
+        const secondReplacement = moveDefinition(state, alice, secondDrawReplacement, "battlefield");
+        state = secondReplacement.state;
+        const spell = moveDefinition(state, alice, twoManaSpell, "hand");
+
+        const activated = applyAction(atPrecombatMain(spell.state), {
+            type: "activateAbility",
+            player: alice,
+            source: replacementLand.newId,
+            abilityRef: { kind: "printed", index: 0 },
+        });
+        expect(activated).toMatchObject({ ok: true });
+        if (!activated.ok) throw new Error(activated.error);
+        expect(activated.state.pending).toMatchObject({ kind: "choose", then: { kind: "chooseReplacementEffect" } });
+        expect(activated.state.pending?.kind === "choose" ? activated.state.pending.options : []).toHaveLength(2);
+
+        expect(offersCast(atPrecombatMain(spell.state), spell.newId)).toBe(true);
+    });
+
+    test("considers a land's mana ability when tapping it prompts for an optional replacement", () => {
+        let state = game([replacementChoiceLand, plainManaLand, optionalDrawReplacement, twoManaSpell], [replacementChoiceLand, plainManaLand, optionalDrawReplacement, twoManaSpell]);
+        const replacementLand = moveDefinition(state, alice, replacementChoiceLand, "battlefield");
+        state = replacementLand.state;
+        const otherLand = moveDefinition(state, alice, plainManaLand, "battlefield");
+        state = otherLand.state;
+        const replacement = moveDefinition(state, alice, optionalDrawReplacement, "battlefield");
+        state = replacement.state;
+        const spell = moveDefinition(state, alice, twoManaSpell, "hand");
+
+        const activated = applyAction(atPrecombatMain(spell.state), {
+            type: "activateAbility",
+            player: alice,
+            source: replacementLand.newId,
+            abilityRef: { kind: "printed", index: 0 },
+        });
+        expect(activated).toMatchObject({ ok: true });
+        if (!activated.ok) throw new Error(activated.error);
+        expect(activated.state.pending).toMatchObject({ kind: "yesNo", then: { kind: "chooseReplacementEffect" } });
+
+        expect(offersCast(atPrecombatMain(spell.state), spell.newId)).toBe(true);
+    });
+
+    test("considers a land's mana ability when a replacement's instead effect prompts for a choice", () => {
+        let state = game([replacementChoiceLand, plainManaLand, decisionDrawReplacement, twoManaSpell], [replacementChoiceLand, plainManaLand, decisionDrawReplacement, twoManaSpell]);
+        const replacementLand = moveDefinition(state, alice, replacementChoiceLand, "battlefield");
+        state = replacementLand.state;
+        const otherLand = moveDefinition(state, alice, plainManaLand, "battlefield");
+        state = otherLand.state;
+        const replacement = moveDefinition(state, alice, decisionDrawReplacement, "battlefield");
+        state = replacement.state;
+        const spell = moveDefinition(state, alice, twoManaSpell, "hand");
+
+        const activated = applyAction(atPrecombatMain(spell.state), {
+            type: "activateAbility",
+            player: alice,
+            source: replacementLand.newId,
+            abilityRef: { kind: "printed", index: 0 },
+        });
+        expect(activated).toMatchObject({ ok: true });
+        if (!activated.ok) throw new Error(activated.error);
+        expect(activated.state.pending).toMatchObject({ kind: "choose", then: { kind: "resolveReplacementEffect" } });
+
+        expect(offersCast(atPrecombatMain(spell.state), spell.newId)).toBe(true);
     });
 
     test("a creature entering this turn can use a tap ability only if it has haste", () => {

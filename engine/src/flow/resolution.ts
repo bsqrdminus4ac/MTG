@@ -10,10 +10,9 @@ import { evalCondition } from "../rules/conditions";
 import { getEntryName } from "../rules/stack";
 import { isTargetLegal } from "../rules/targeting";
 import { detectTriggers } from "../rules/triggers";
-import { proposeZoneChange } from "../rules/zoneChange";
 import { runFrames } from "./effects";
 import { givePriorityToActivePlayer } from "./priority";
-import { beginReplacement } from "./replacement";
+import { performZoneChange } from "./replacement";
 
 export function beginResolution(state: GameState): ApplyResult {
     const entry = state.stack[state.stack.length - 1];
@@ -50,27 +49,12 @@ export function beginResolution(state: GameState): ApplyResult {
     if (fizzleReason) {
         const entryName: string = getEntryName(next, entry);
         if (entry.kind === "spell") {
-            const moveEvent = proposeZoneChange(next, entry.source, "graveyard", { kind: "resolution" }, sourceSnapshot);
-            if (!moveEvent) return fail("Unable to move spell after it fizzled");
-            const moved = beginReplacement(
+            const moved = performZoneChange(
                 next,
-                [
-                    {
-                        event: moveEvent,
-                        ctx: {
-                            source: entry.source,
-                            controller: entry.controller,
-                            bindings: entry.bindings,
-                            targets: [],
-                            legalTargets: [],
-                            resumeAs: "replacement",
-                            sourceSnapshot,
-                            sourceDescription: sourceSnapshot.chars.name,
-                        },
-                    },
-                ],
+                [{ id: entry.source, to: "graveyard", cause: { kind: "resolution" }, snapshot: sourceSnapshot }],
                 { kind: "spellFizzle" },
                 [{ type: "stackEntryFizzles", id: entry.id, entryName, reason: fizzleReason }],
+                "Unable to move spell after it fizzled",
             );
             if (!moved.ok || moved.status === "waiting") return moved;
             return givePriorityToActivePlayer(moved.state, moved.events);
@@ -140,27 +124,12 @@ export function finishResolution(state: GameState, events: readonly GameEvent[])
         if (!chars) return fail("Unable to identify characteristics of resolving spell");
         out.push();
         const dest: Zone = chars.types.some((t) => isPermanentType(t)) ? "battlefield" : "graveyard";
-        const moveEvent = proposeZoneChange(currentState, resolving.entry.source, dest, { kind: "resolution" });
-        if (!moveEvent) return fail("Unable to move spell off stack on resolution");
-        const moveResult = beginReplacement(
+        const moveResult = performZoneChange(
             currentState,
-            [
-                {
-                    event: moveEvent,
-                    ctx: {
-                        source: resolving.entry.source,
-                        controller: resolving.entry.controller,
-                        bindings: resolving.bindings,
-                        targets: [],
-                        legalTargets: [],
-                        resumeAs: "replacement",
-                        sourceSnapshot: resolving.sourceSnapshot,
-                        sourceDescription: resolving.sourceSnapshot.chars.name,
-                    },
-                },
-            ],
+            [{ id: resolving.entry.source, to: dest, cause: { kind: "resolution" } }],
             { kind: "spellResolved" },
             [{ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) }],
+            "Unable to move spell off stack on resolution",
         );
         if (!moveResult.ok || moveResult.status === "waiting") return moveResult;
         currentState = moveResult.state;

@@ -1,12 +1,12 @@
 import { ask, done, fail, type Failure, type FlowResult } from "../core/result";
 import { assertNever, withEntry } from "../core/util";
 import { getCardName } from "../model/characteristics";
-import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation } from "../model/decisions";
-import { isPrimitiveEffect, type Effect, type EffectContext } from "../model/effects";
+import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation, type ReplacementContinuation } from "../model/decisions";
+import { isPrimitiveEffect, type Effect, type EffectContext, type PrimitiveEffectProposal } from "../model/effects";
 import type { GameEvent } from "../model/events";
 import { type Binding, type Bindings, type Frame, type GameState } from "../model/state";
 import { evalCondition, resolveAmount } from "../rules/conditions";
-import { executeInlineOperation, preparePrimitiveEffect, resolveEffectTargets, type PrimitiveEffectProposal } from "../rules/effects";
+import { executeInlineOperation, preparePrimitiveEffect, resolveEffectTargets } from "../rules/effects";
 import { openDecision } from "../rules/pending";
 import { beginReplacement } from "./replacement";
 
@@ -20,6 +20,19 @@ export const resumeContinuation = (ctx: EffectContext, bindAs: string): Continua
             return { kind: "resolveReplacementEffect", bindAs };
         default:
             assertNever(ctx.resumeAs);
+    }
+};
+
+const replacementResume = (ctx: EffectContext): ReplacementContinuation => {
+    switch (ctx.resumeAs) {
+        case "mana":
+            return { kind: "resolveManaAbility" };
+        case "stack":
+            return { kind: "resolveEffect" };
+        case "replacement":
+            return { kind: "replacementFollowUp" };
+        default:
+            return assertNever(ctx.resumeAs);
     }
 };
 
@@ -64,13 +77,14 @@ export function runFrames(
                 out.push(...result.events);
                 currentState = result.state;
             } else {
-                const replacementResult = beginReplacement(currentState, [{ event: currentOp.event, ctx }], { kind: "resolveEffect" }, []);
+                const event = ctx.appliedReplacements ? { ...currentOp.event, appliedReplacements: [...ctx.appliedReplacements] } : currentOp.event;
+                const replacementResult = beginReplacement(currentState, [event], replacementResume(ctx), []);
                 if (!replacementResult.ok) return replacementResult;
                 currentState = replacementResult.state;
                 out.push(...replacementResult.events);
                 if (replacementResult.status === "waiting") {
                     frames = [...frames.slice(0, -1), { ...topFrame, operationIndex: topFrame.operationIndex + 1 }];
-                    return { ok: true, waiting: true, state: currentState, events: out, frames };
+                    return { ok: true, waiting: true, state: currentState, events: out, frames, bindings };
                 }
             }
             frames = [...frames.slice(0, -1), { ...topFrame, operationIndex: topFrame.operationIndex + 1 }];

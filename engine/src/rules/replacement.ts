@@ -1,12 +1,12 @@
 import { isTrue } from "../core/result";
 import { assertNever } from "../core/util";
-import { getAllAbilities, getCardName, snapshotObject } from "../model/characteristics";
+import { getAllAbilities, getCardName } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import { evalProposedEventPredicate } from "../model/evalPredicates";
 import type { ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
-import type { GameState, ObjectSnapshot } from "../model/state";
-import { previewEntering } from "../model/zones";
+import { replacementSubjectSnapshot } from "../model/replacement";
+import type { GameState } from "../model/state";
 import { getActiveRulesModifications, rulesModAffectsObject, rulesModAffectsPlayer, rulesModRefKey } from "./rulesModifications";
 
 export function getActiveReplacements(state: GameState): ReplacementData[] | undefined {
@@ -48,11 +48,14 @@ export function replacementsAffectingEvent(state: GameState, event: ProposedEven
         }
     }
 
-    const affecting: ReplacementData[] = [];
+    const enteringSnapshot = event.kind === "zoneChange" && event.to === "battlefield" ? replacementSubjectSnapshot(state, event) : undefined;
 
     const affectsEvent = (modData: ReplacementData) => {
         if (modData.modification.kind !== "replace") return false;
-        if ((affectedId.kind === "object" && rulesModAffectsObject(state, affectedId.id, modData)) || (affectedId.kind === "player" && rulesModAffectsPlayer(state, affectedId.id, modData))) {
+        if (
+            (affectedId.kind === "object" && rulesModAffectsObject(state, affectedId.id, modData, enteringSnapshot)) ||
+            (affectedId.kind === "player" && rulesModAffectsPlayer(state, affectedId.id, modData))
+        ) {
             const scope = { source: modData.source, controller: modData.controller, bindings: {} };
             if (isTrue(evalProposedEventPredicate(state, scope, event, modData.modification.when))) {
                 return true;
@@ -85,23 +88,6 @@ export function choosingPlayer(state: GameState, event: ProposedEvent): PlayerId
             }
         case "draw":
             return event.player;
-        default:
-            return assertNever(event);
-    }
-}
-
-export function replacementSubjectSnapshot(state: GameState, event: ProposedEvent): ObjectSnapshot | undefined {
-    switch (event.kind) {
-        case "zoneChange": {
-            if (event.to === "battlefield") {
-                // If the object is entering the battlefield, we need to do a dry run of what its snapshot would be after is entered, since it may have changed characteristics due to other continuous effects.
-                return previewEntering(state, event);
-            } else {
-                return snapshotObject(state, event.object);
-            }
-        }
-        case "draw":
-            return undefined;
         default:
             return assertNever(event);
     }

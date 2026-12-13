@@ -1,12 +1,11 @@
-import type { PrimitiveEffectProposal } from "../rules/effects";
 import type { AbilityOfKind } from "./abilities";
 import type { CardDefinition, Characteristics } from "./cardDefinition";
 import type { ContinuousEffect, ReplacementData } from "./continuous";
 import type { CostComponent, TotalCost } from "./costs";
 import type { ChoiceValue, Decision, ReplacementContinuation } from "./decisions";
-import type { Effect, EffectContext } from "./effects";
+import type { Effect, EffectContext, PrimitiveEffectProposal } from "./effects";
 import type { GameEvent, ProposedEvent } from "./events";
-import type { CardDefId, ObjectId, PlayerId, RulesModKey, StackId, Timestamp, TriggerId } from "./ids";
+import type { CardDefId, ObjectId, PlayerId, ReplacementBatchId, RulesModKey, StackId, Timestamp, TriggerId } from "./ids";
 import type { ManaPool } from "./mana";
 import type { Step, Zone } from "./vocabulary";
 
@@ -201,16 +200,18 @@ export interface PlacingTriggersInProgress {
 }
 
 export interface ReplacementInProgress {
-    pending: readonly { event: ProposedEvent; ctx: EffectContext }[]; // still being checked; each has appliedReplacements
-    ready: readonly { event: ProposedEvent; ctx: EffectContext }[]; // final, waiting to be performed together
+    replacementBatchId: ReplacementBatchId;
+    pending: readonly ProposedEvent[]; // still being checked; each has appliedReplacements
+    ready: readonly ProposedEvent[]; // final, waiting to be performed together
     followUps: readonly {
         ctx: EffectContext; // includes bindings from the replaced event
         applied: readonly RulesModKey[];
         frames: readonly Frame[];
     }[];
-    currentChoiceEvent?: { event: ProposedEvent; ctx: EffectContext };
+    currentChoiceEvent?: ProposedEvent;
     currentChoices?: readonly ReplacementData[];
     resume: ReplacementContinuation;
+    parent: ReplacementInProgress | null; // the batch whose follow-up proposed this one
     bufferedEvents: readonly GameEvent[];
 }
 

@@ -109,6 +109,8 @@ export interface AppliedEffect {
     readonly duration: Duration;
 }
 
+export type ResolvedAppliedEffect = Omit<AppliedEffect, "affects"> & { affects: { kind: "objects"; ids: ObjectId[] } | ObjectMatch | PlayerMatch };
+
 /** A live effect in the game, tied to its source and a timestamp. */
 export interface ContinuousEffect {
     readonly id: EffectId;

@@ -16,6 +16,7 @@ import { buildCostDecision, validateCostChoices } from "./costChoices";
 import { calculateFinalCost, startCostPayment } from "./costs";
 import { runFrames, type StepResult } from "./effects";
 import { grantPriority } from "./priority";
+import { applyReplacementDecision, handleReplacementResolutionDecision } from "./replacement";
 
 export function getAllManaSources(state: GameState, player: PlayerId, reserved: ReadonlySet<ObjectId> = new Set()): ActivatableAbilityInfo[] {
     return getAllActivatableAbilities(state, player).filter(({ ability, source }) => !reserved.has(source) && ability.isManaAbility && ability.effects.some((effect) => effect.kind === "addMana"));
@@ -84,7 +85,7 @@ function canFinishManaAbility(
     }
 
     const decision = result.state.pending;
-    if (!decision || decision.kind !== "choose") return false;
+    if (!decision || (decision.kind !== "choose" && decision.kind !== "yesNo")) return false;
 
     if (decision.then.kind === "resolveManaEffect") {
         for (const answer of answersFor(decision)) {
@@ -96,6 +97,25 @@ function canFinishManaAbility(
         for (const answer of answersFor(decision)) {
             if (answer.kind !== "choose") continue;
             if (canFinishManaAbility(applyManaCostChoiceDecision(result.state, decision.then.bindAs, answer.chosen), player, cost, searchedStates, reserved, inProgress)) {
+                return true;
+            }
+        }
+    } else if (decision.then.kind === "chooseReplacementEffect") {
+        for (const answer of answersFor(decision)) {
+            if (answer.kind === "choose") {
+                if (canFinishManaAbility(applyReplacementDecision(result.state, { kind: "choice", chosen: answer.chosen }) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
+                    return true;
+                }
+            } else if (answer.kind === "yesNo") {
+                if (canFinishManaAbility(applyReplacementDecision(result.state, { kind: "optional", chosen: answer.value }) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
+                    return true;
+                }
+            }
+        }
+    } else if (decision.then.kind === "resolveReplacementEffect") {
+        for (const answer of answersFor(decision)) {
+            if (answer.kind !== "choose") continue;
+            if (canFinishManaAbility(handleReplacementResolutionDecision(result.state, decision.then.bindAs, answer) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
                 return true;
             }
         }

@@ -12,6 +12,7 @@ import { choosingPlayer, replacementsAffectingEvent } from "./replacement";
 export type ReplacementStep =
     | { ok: true; kind: "final"; event: ProposedEvent }
     | { ok: true; kind: "replaced"; now: readonly ProposedEvent[]; then: readonly Effect[]; replacement: ReplacementData; systemEvent: GameEvent }
+    | { ok: true; kind: "optional"; player: PlayerId; replacement: ReplacementData }
     | { ok: true; kind: "needsChoice"; player: PlayerId; options: readonly ReplacementData[] }
     | { ok: false; error: string };
 
@@ -33,10 +34,17 @@ export function processProposedEvent(state: GameState, proposedEvent: ProposedEv
 
     const replacement = replacementsToConsider[0];
     if (!replacement) return fail("Invalid replacement to apply");
+
+    if (replacement.modification.isOptional) {
+        const player = choosingPlayer(state, proposedEvent);
+        if (!player) return fail("Invalid player to choose replacement for this event");
+        return { ok: true, kind: "optional", player, replacement };
+    }
+
     return applyReplacementToEvent(state, proposedEvent, replacement);
 }
 
-export function applyReplacementToEvent(state: GameState, proposedEvent: ProposedEvent, replacement: ReplacementData): Exclude<ReplacementStep, { kind: "needsChoice" }> {
+export function applyReplacementToEvent(state: GameState, proposedEvent: ProposedEvent, replacement: ReplacementData): Exclude<ReplacementStep, { kind: "needsChoice" | "optional" }> {
     if (replacement.modification.kind !== "replace") {
         return fail("Invalid replacement to apply");
     }

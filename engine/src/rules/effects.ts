@@ -1,10 +1,10 @@
 import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
 import { assertNever } from "../core/util";
 import { getCardName } from "../model/characteristics";
-import type { ObjectMatch, PlayerMatch } from "../model/continuous";
-import type { EffectContext, EffectTarget, PlayerRef, PrimitiveEffect, PrimitiveEffectOperation } from "../model/effects";
+import type { ResolvedAppliedEffect } from "../model/continuous";
+import type { EffectContext, EffectTarget, PlayerRef, PrimitiveEffect, PrimitiveEffectOperation, PrimitiveEffectProposal } from "../model/effects";
 import type { ProposedEvent } from "../model/events";
-import type { ObjectId, PlayerId } from "../model/ids";
+import type { PlayerId } from "../model/ids";
 import type { ManaType } from "../model/mana";
 import { getRemainingPlayersInTurnOrder, type GameState, type Target } from "../model/state";
 import { getChoiceBinding, getObjectIdsFromBinding } from "./bindings";
@@ -12,8 +12,6 @@ import { resolveAmount } from "./conditions";
 import { addContinuousEffect } from "./continuousEffects";
 import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";
 import { changeZone } from "./zoneChange";
-
-export type PrimitiveEffectProposal = { kind: "inline"; operation: PrimitiveEffectOperation } | { kind: "proposed"; event: ProposedEvent };
 
 export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, effect: PrimitiveEffect): Result<PrimitiveEffectProposal[]> {
     switch (effect.kind) {
@@ -112,7 +110,14 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             );
         }
         case "applyContinuousEffect": {
-            return goodResult([{ kind: "inline", operation: { kind: "applyContinuousEffect", template: effect.template } }]);
+            const { template } = effect;
+            const { affects } = template;
+            const propose = (resolved: ResolvedAppliedEffect["affects"]): PrimitiveEffectProposal[] => [
+                { kind: "inline", operation: { kind: "applyContinuousEffect", template: { ...template, affects: resolved } } },
+            ];
+
+            if (affects.kind !== "target") return goodResult(propose(affects));
+            return withTargets(state, ctx, affects.target, (targets) => goodResult(propose({ kind: "objects", ids: targets.flatMap((t) => (t.kind === "object" ? [t.id] : [])) })));
         }
         default:
             return assertNever(effect);
@@ -121,10 +126,6 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
 
 export function executeInlineOperation(state: GameState, ctx: EffectContext, operation: PrimitiveEffectOperation): ApplyResult {
     switch (operation.kind) {
-        case "changeZone":
-            const moveResult = changeZone(state, operation.event);
-            if (!moveResult) return ok(state, []); // Potentially want to fail loudly if certain movements fail due to card no longer existing
-            return ok(moveResult.state, moveResult.events);
         case "damageObject":
             return damageObject(state, operation.to, ctx.sourceSnapshot, operation.amount, false);
         case "damagePlayer":
@@ -139,26 +140,20 @@ export function executeInlineOperation(state: GameState, ctx: EffectContext, ope
                 operation.mana.map((mana) => (currentState) => addManaEffect(currentState, ctx.controller, mana.type, mana.amount)),
             );
         case "applyContinuousEffect":
-            let affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | ObjectMatch | PlayerMatch;
-            if (operation.template.affects.kind === "target") {
-                const targets = resolveEffectTargets(state, ctx, operation.template.affects.target);
-                if (!targets.ok) return targets;
-                affects = { kind: "objects", ids: targets.value.flatMap((t) => (t.kind === "object" ? t.id : [])) };
-            } else {
-                affects = operation.template.affects;
-            }
-            return addContinuousEffect(state, ctx, { ...operation.template, affects });
+            return addContinuousEffect(state, ctx, operation.template);
         default:
             return assertNever(operation);
     }
 }
 
-export function executeFinalProposedEvent(state: GameState, ctx: EffectContext, event: ProposedEvent): ApplyResult {
+export function executeFinalProposedEvent(state: GameState, event: ProposedEvent): ApplyResult {
     switch (event.kind) {
         case "draw":
             return fail("Draw events should always be replaced with zone change events");
-        case "zoneChange":
-            return executeInlineOperation(state, ctx, { kind: "changeZone", event });
+        case "zoneChange": {
+            const moved = changeZone(state, event);
+            return moved ? ok(moved.state, moved.events) : ok(state, []);
+        }
         default:
             return assertNever(event);
     }

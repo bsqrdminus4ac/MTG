@@ -18,6 +18,6 @@ export * from "./model/replacement";
 export * from "./model/state";
 export * from "./model/vocabulary";
 export * from "./model/zones";
-export * from "./rules/draw";
+export * from "./rules/zoneChange";
 export * from "./setup";
 

@@ -7,13 +7,12 @@ import { refKey } from "../model/layers";
 import { type GameState, nextPlayer, type StabilizationInProgress } from "../model/state";
 import { getAllActivatableAbilities } from "../rules/abilityQueries";
 import { openDecision } from "../rules/pending";
-import { checkStateBasedActions } from "../rules/stateBasedActions";
 import { canPlayLand } from "../rules/timing";
 import { detectTriggers } from "../rules/triggers";
-import { proposeZoneChange } from "../rules/zoneChange";
 import { checkActivatable, checkCastable } from "./castability";
-import { beginReplacement } from "./replacement";
+import { performZoneChange } from "./replacement";
 import { beginResolution } from "./resolution";
+import { performStateBasedActions } from "./stateBasedActions";
 import { placePendingTriggers } from "./triggers";
 import { advanceStep } from "./turn";
 
@@ -39,23 +38,24 @@ export function givePriorityToActivePlayer(state: GameState, events: readonly Ga
 }
 
 export function stabilize(state: GameState, events: readonly GameEvent[], nextPriorityHolder: PlayerId, checkedEventCount = 0, changesMade = false): { result: ApplyResult; changesMade: boolean } {
-    const result = checkStateBasedActions(state, [...events]);
+    const result = performStateBasedActions(state);
     if (!result.ok) return { result, changesMade: false };
-    if (result.state.pending) {
+    const priorEvents = [...events, ...result.events];
+    if (result.status === "waiting") {
         const stabilization: StabilizationInProgress = {
-            pendingEvents: result.events,
+            pendingEvents: priorEvents,
             checkedEventCount,
             priorityHolder: nextPriorityHolder,
         };
-        return { result: ok({ ...result.state, stabilization }, result.events), changesMade: true };
+        return { result: ok({ ...result.state, stabilization }, []), changesMade: true }; // Don't emit events until decisions have all been made, store them in pendingEvents instead
     }
     if (result.changesMade) {
-        return stabilize(result.state, result.events, nextPriorityHolder, checkedEventCount, true);
+        return stabilize(result.state, priorEvents, nextPriorityHolder, checkedEventCount, true);
     }
 
     // Place triggers on the stack. If any triggers were placed, call stabilize again to check for state-based actions and new triggers.
     // If any triggers were placed, the priority holder is the active player. If no triggers were placed, the priority holder is the player who had priority before stabilization.
-    const [checkedEvents, uncheckedEvents] = [result.events.slice(0, checkedEventCount), result.events.slice(checkedEventCount)];
+    const [checkedEvents, uncheckedEvents] = [priorEvents.slice(0, checkedEventCount), priorEvents.slice(checkedEventCount)];
     const triggerResult = detectTriggers(result.state, uncheckedEvents);
     if (!triggerResult.ok) return { result: triggerResult, changesMade: false };
     const allEvents = [...checkedEvents, ...triggerResult.events];
@@ -174,29 +174,7 @@ export function playLand(state: GameState, player: PlayerId, card: ObjectId): Ap
     const landSnapshot = snapshotObject(state, card);
     if (!landSnapshot) return fail("Unable to find land");
 
-    const moveEvent = proposeZoneChange(state, card, "battlefield", { kind: "playLand" });
-    if (!moveEvent) return fail("That card is gone");
-
-    const moveResult = beginReplacement(
-        state,
-        [
-            {
-                event: moveEvent,
-                ctx: {
-                    source: card,
-                    controller: player,
-                    bindings: {},
-                    targets: [],
-                    legalTargets: [],
-                    resumeAs: "replacement",
-                    sourceSnapshot: landSnapshot,
-                    sourceDescription: landSnapshot.chars.name,
-                },
-            },
-        ],
-        { kind: "playLand", land: card, player },
-        [],
-    );
+    const moveResult = performZoneChange(state, [{ id: card, to: "battlefield", cause: { kind: "playLand" } }], { kind: "playLand", land: card, player }, []);
 
     if (!moveResult.ok || moveResult.status === "waiting") return moveResult;
     return grantPriority(moveResult.state, moveResult.events, player, 0);

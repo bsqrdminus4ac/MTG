@@ -1,18 +1,16 @@
 import { type ApplyResult, fail, ok } from "../core/result";
 import { withEntry } from "../core/util";
-import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
+import { getCardName, getCharacteristics } from "../model/characteristics";
 import { type Choice, chooseMany, objectChoice } from "../model/decisions";
-import type { EffectContext } from "../model/effects";
-import type { GameEvent, ProposedEvent } from "../model/events";
+import type { GameEvent } from "../model/events";
 import { emptyPool } from "../model/mana";
 import { type GameState, nextPlayer } from "../model/state";
 import { STEPS, type Step } from "../model/vocabulary";
 import { expireEffects } from "../rules/continuousEffects";
-import { drawCardResult } from "../rules/draw";
 import { openDecision } from "../rules/pending";
 import { beginCombat, beginDeclareBlockers, startCombatDamage } from "./combat";
 import { givePriorityToActivePlayer } from "./priority";
-import { beginReplacement } from "./replacement";
+import { performCardDraw, performZoneChange } from "./replacement";
 
 export const MAX_HAND_SIZE = 7;
 
@@ -36,8 +34,13 @@ export function advanceStep(state: GameState, events: readonly GameEvent[]): App
 
         next = { ...next, turn: { number, activePlayer, step }, pending: null };
         out.push({ type: "stepStarted", step, activePlayer });
+
         const result = onEnterStep(next, step, wrapped);
         if (!result.ok) return result;
+        if ("status" in result && result.status === "waiting") {
+            return ok(result.state, [...out, ...result.events]);
+        }
+
         next = result.state;
         out.push(...result.events);
 
@@ -110,26 +113,11 @@ function askDiscard(state: GameState, count: number): GameState {
 
 export function finishDiscard(state: GameState, chosen: readonly Choice[]): ApplyResult {
     let next: GameState = { ...state, pending: null };
-    const out: GameEvent[] = [];
-    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = chosen.flatMap((choice) => {
-        if (choice.value.kind !== "object") return [];
-        const snapshot = snapshotObject(state, choice.value.id);
-        if (!snapshot) return [];
-        return {
-            event: { kind: "zoneChange", from: "hand", to: "graveyard", object: choice.value.id, cause: { kind: "discard", source: "Hand size" } },
-            ctx: {
-                source: snapshot.id,
-                controller: snapshot.controller,
-                sourceSnapshot: snapshot,
-                bindings: {},
-                targets: [],
-                legalTargets: [],
-                resumeAs: "replacement",
-                sourceDescription: snapshot.chars.name,
-            },
-        };
-    });
-    const moveResult = beginReplacement(next, moveEvents, { kind: "discardToHandSize" });
+    const moveResult = performZoneChange(
+        next,
+        chosen.flatMap((choice) => (choice.value.kind === "object" ? { id: choice.value.id, to: "graveyard", cause: { kind: "discard", source: "Hand size" } } : [])),
+        { kind: "discardToHandSize" },
+    );
     if (!moveResult.ok || moveResult.status === "waiting") return moveResult;
     return advanceStep(moveResult.state, moveResult.events); // we paused in cleanup, so this moves on to the next turn
 }
@@ -165,7 +153,7 @@ export function onEnterStep(state: GameState, step: Step, newTurn: boolean): App
         }
         case "draw": {
             if (next.turn.number === 1) return ok(next, out); // the starting player skips their first draw (2-player rule)
-            return drawCardResult(next, next.turn.activePlayer);
+            return performCardDraw(next, next.turn.activePlayer, { kind: "drawForTurn" });
         }
         case "cleanup": {
             let objects = next.objects;

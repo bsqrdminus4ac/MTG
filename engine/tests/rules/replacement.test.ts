@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { type FlowResult } from "../../src/core/result";
-import { applyReplacementDecision, beginReplacement } from "../../src/flow/replacement";
+import { applyReplacementDecision, beginReplacement, performCardDraw } from "../../src/flow/replacement";
+import { performStateBasedActions } from "../../src/flow/stateBasedActions";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
@@ -9,9 +10,7 @@ import type { GameEvent } from "../../src/model/events";
 import { cardDefId, playerId, type ObjectId } from "../../src/model/ids";
 import type { ReplacementModification } from "../../src/model/replacement";
 import type { GameState, Target } from "../../src/model/state";
-import { proposeDrawCard } from "../../src/rules/draw";
 import { preparePrimitiveEffect } from "../../src/rules/effects";
-import { checkStateBasedActions } from "../../src/rules/stateBasedActions";
 import { detectTriggers } from "../../src/rules/triggers";
 import { proposeZoneChange } from "../../src/rules/zoneChange";
 import { createGame } from "../../src/setup";
@@ -176,33 +175,14 @@ function enterFromLibrary(state: GameState, card: ObjectId) {
     if (!snapshot) throw new Error("Expected the entering card to have a snapshot");
     const event = proposeZoneChange(state, card, "battlefield", { kind: "effect" }, snapshot);
     if (!event) throw new Error("Expected the card to enter the battlefield");
-    const result = beginReplacement(
-        state,
-        [
-            {
-                event,
-                ctx: {
-                    source: card,
-                    controller: snapshot.controller,
-                    bindings: {},
-                    targets: [],
-                    legalTargets: [],
-                    sourceSnapshot: snapshot,
-                    sourceDescription: snapshot.chars.name,
-                    resumeAs: "replacement",
-                },
-            },
-        ],
-        { kind: "spellResolved" },
-        [],
-    );
+    const result = beginReplacement(state, [event], { kind: "spellResolved" }, []);
     if (!result.ok) throw new Error(result.error);
     let currentState = result.state;
     const events = [...result.events];
     while (currentState.replacement && currentState.pending?.kind === "choose" && currentState.pending.then.kind === "chooseReplacementEffect") {
         const choice = currentState.pending.options[0];
         if (!choice) throw new Error("Expected a replacement effect choice");
-        const selected = applyReplacementDecision(currentState, [choice]);
+        const selected = applyReplacementDecision(currentState, { kind: "choice", chosen: [choice] });
         if (!selected.ok) throw new Error(selected.error);
         currentState = selected.state;
         events.push(...selected.events);
@@ -239,7 +219,7 @@ function resolvePrimitiveThroughReplacement(state: GameState, ctx: EffectContext
     if (!prepared.ok) throw new Error(prepared.error);
     const proposals = prepared.value.map((proposal) => {
         if (proposal.kind !== "proposed") throw new Error("Expected primitive effect to propose an event");
-        return { event: proposal.event, ctx };
+        return proposal.event;
     });
     return complete(beginReplacement(state, proposals, { kind: "resolveEffect" }));
 }
@@ -264,7 +244,7 @@ describe("creature death replacement", () => {
 
     test("exiles a creature that dies due to zero toughness", () => {
         const { state, creature } = setup(zeroToughnessCreature);
-        const result = checkStateBasedActions(state, []);
+        const result = performStateBasedActions(state);
         if (!result.ok) throw new Error(result.error);
 
         expectExiled(result.state, creature, zeroToughnessCreature, result.events);
@@ -275,12 +255,75 @@ describe("creature death replacement", () => {
         const event = proposeZoneChange(state, creature, "graveyard", { kind: "sacrifice", source: "an effect" });
         if (!event) throw new Error("Expected sacrifice to propose a zone change");
         const context = effectContext(state, source, [], "replacement");
-        const result = complete(beginReplacement(state, [{ event, ctx: context }], { kind: "resolveEffect" }));
+        const result = complete(beginReplacement(state, [event], { kind: "resolveEffect" }));
         expectExiled(result.state, creature, bear, result.events);
     });
 
     test("a replacement makes a creature enter tapped", () => {
         const tappedReplacement = enterWithReplacement("enter-tapped", "Enter Tapped", { tapped: true });
+        const { state, creatureCard } = setupWithReplacements([tappedReplacement]);
+
+        const result = enterFromLibrary(state, creatureCard);
+
+        expect(result.state.objects[result.newId]).toMatchObject({ zone: "battlefield", tapped: true });
+        expect(result.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Enter Tapped" }));
+    });
+
+    test("offers a yes/no choice for a sole optional replacement effect", () => {
+        const optionalTappedReplacement = replacementCard("optional-enter-tapped", "Optional Enter Tapped", creaturesInAnyZone, {
+            kind: "replace",
+            when: { kind: "zoneChange", to: "battlefield" },
+            action: { kind: "enterWith", changes: { tapped: true } },
+            description: "It enters tapped.",
+            isOptional: true,
+        });
+        const { state, creatureCard } = setupWithReplacements([optionalTappedReplacement]);
+        const snapshot = snapshotObject(state, creatureCard);
+        if (!snapshot) throw new Error("Expected the entering card to have a snapshot");
+        const event = proposeZoneChange(state, creatureCard, "battlefield", { kind: "effect" }, snapshot);
+        if (!event) throw new Error("Expected the card to enter the battlefield");
+
+        const prompted = beginReplacement(state, [event], { kind: "spellResolved" });
+        if (!prompted.ok) throw new Error(prompted.error);
+        expect(prompted.status).toBe("waiting");
+        expect(prompted.state.pending).toMatchObject({
+            kind: "yesNo",
+            then: { kind: "chooseReplacementEffect" },
+        });
+
+        const accepted = applyReplacementDecision(prompted.state, { kind: "optional", chosen: true });
+        if (!accepted.ok) throw new Error(accepted.error);
+        const acceptedMove = accepted.events.find((gameEvent) => gameEvent.type === "cardMoved" && gameEvent.oldId === creatureCard);
+        expect(acceptedMove).toMatchObject({ type: "cardMoved", to: "battlefield" });
+        if (!acceptedMove || acceptedMove.type !== "cardMoved") throw new Error("Expected the creature to enter the battlefield");
+        expect(accepted.state.objects[acceptedMove.newId]).toMatchObject({ zone: "battlefield", tapped: true });
+        expect(accepted.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Optional Enter Tapped" }));
+
+        const declined = applyReplacementDecision(prompted.state, { kind: "optional", chosen: false });
+        if (!declined.ok) throw new Error(declined.error);
+        const declinedMove = declined.events.find((gameEvent) => gameEvent.type === "cardMoved" && gameEvent.oldId === creatureCard);
+        expect(declinedMove).toMatchObject({ type: "cardMoved", to: "battlefield" });
+        if (!declinedMove || declinedMove.type !== "cardMoved") throw new Error("Expected the creature to enter the battlefield");
+        expect(declined.state.objects[declinedMove.newId]).toMatchObject({ zone: "battlefield", tapped: false });
+        expect(declined.events).not.toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Optional Enter Tapped" }));
+    });
+
+    test("applies a replacement affecting creatures on the battlefield as a creature enters", () => {
+        const tappedReplacement = replacementCard(
+            "enter-tapped-battlefield-creatures",
+            "Enter Tapped",
+            {
+                kind: "matchingObjects",
+                filter: { kind: "hasType", type: "Creature" },
+                zones: ["battlefield"],
+            },
+            {
+                kind: "replace",
+                when: { kind: "zoneChange", to: "battlefield" },
+                action: { kind: "enterWith", changes: { tapped: true } },
+                description: "",
+            },
+        );
         const { state, creatureCard } = setupWithReplacements([tappedReplacement]);
 
         const result = enterFromLibrary(state, creatureCard);
@@ -337,8 +380,7 @@ describe("creature death replacement", () => {
         const { state } = setupWithReplacements([drawReplacement], bear, bob);
         const source = state.players[alice]?.library[0];
         if (!source) throw new Error("Expected an object to use as the draw event context source");
-        const context = effectContext(state, source);
-        const result = complete(beginReplacement(state, [{ event: proposeDrawCard(state, alice), ctx: context }], { kind: "resolveEffect" }));
+        const result = complete(performCardDraw(state, alice, { kind: "resolveEffect" }));
 
         expect(result.state.players[bob]?.life).toBe(23);
         expect(result.state.players[alice]?.life).toBe(20);

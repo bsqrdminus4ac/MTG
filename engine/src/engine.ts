@@ -159,8 +159,9 @@ function resume(state: GameState, then: Continuation, player: PlayerId, answer: 
             if (answer.kind !== "cancel") return fail("Expected a cancel answer");
             return cancelManaAbility(state);
         case "chooseReplacementEffect":
-            if (answer.kind !== "choose") return fail("Extpected a selection");
-            return applyReplacementDecision(state, answer.chosen);
+            if (answer.kind === "choose") return applyReplacementDecision(state, {kind: "choice", chosen: answer.chosen});
+            if (answer.kind === "yesNo") return applyReplacementDecision(state,{kind: "optional", chosen: answer.value});
+            return fail("Expected a choice or yesNo answer");
         case "resolveReplacementEffect":
             return handleReplacementResolutionDecision(state, then.bindAs, answer);
         default:

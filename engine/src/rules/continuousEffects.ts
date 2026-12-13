@@ -1,6 +1,6 @@
 import { ok, type ApplyResult } from "../core/result";
 import { partition } from "../core/util";
-import { isCharacteristicMod, type AppliedEffect, type ContinuousEffect, type Duration, type Modification, type ObjectMatch, type PlayerMatch } from "../model/continuous";
+import { isCharacteristicMod, type ContinuousEffect, type Duration, type Modification, type ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext } from "../model/effects";
 import type { GameEvent } from "../model/events";
 import { nextID, type EffectId, type ObjectId, type Timestamp } from "../model/ids";
@@ -11,11 +11,7 @@ function affectsLockedSet(modification: Modification): boolean {
     return isCharacteristicMod(modification);
 }
 
-export function addContinuousEffect(
-    state: GameState,
-    ctx: EffectContext,
-    effect: Omit<AppliedEffect, "affects"> & { affects: { kind: "objects"; ids: ObjectId[] } | ObjectMatch | PlayerMatch },
-): ApplyResult {
+export function addContinuousEffect(state: GameState, ctx: EffectContext, effect: ResolvedAppliedEffect): ApplyResult {
     if (effect.modifications.length === 0) return ok(state, []);
     if (effect.duration === "whileSourceOnBattlefield" && state.objects[ctx.source]?.zone !== "battlefield") return ok(state, []);
 

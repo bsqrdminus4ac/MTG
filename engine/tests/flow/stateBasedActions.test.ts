@@ -1,8 +1,11 @@
 import { describe, expect, test } from "vitest";
+import { submitAnswer } from "../../src/engine";
+import { grantPriority } from "../../src/flow/priority";
+import { performStateBasedActions } from "../../src/flow/stateBasedActions";
 import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { GameEvent } from "../../src/model/events";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";
-import { checkStateBasedActions } from "../../src/rules/stateBasedActions";
 import { createGame } from "../../src/setup";
 import { makeContinuousEffect, moveObjectForTest as moveObject } from "../helpers";
 
@@ -26,6 +29,50 @@ const creature: CardDefinition = {
     ...lord,
     id: cardDefId("sba-test-creature"),
     name: "SBA Test Creature",
+};
+
+const zeroToughnessCreature: CardDefinition = {
+    ...creature,
+    id: cardDefId("sba-test-zero-toughness-creature"),
+    name: "SBA Test Zero-Toughness Creature",
+    toughness: 0,
+};
+
+const optionalExileReplacement: CardDefinition = {
+    ...lord,
+    id: cardDefId("sba-test-optional-exile-replacement"),
+    name: "SBA Test Optional Exile Replacement",
+    types: ["Enchantment"],
+    power: null,
+    toughness: null,
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            effect: {
+                affects: {
+                    kind: "matchingObjects",
+                    filter: {
+                        kind: "all",
+                        of: [
+                            { kind: "inZone", zone: "battlefield" },
+                            { kind: "hasType", type: "Creature" },
+                        ],
+                    },
+                },
+                modifications: [
+                    {
+                        kind: "replace",
+                        when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
+                        action: { kind: "changeDestination", to: "exile" },
+                        description: "Exile a creature instead of putting it into a graveyard.",
+                        isOptional: true,
+                    },
+                ],
+            },
+            text: "",
+        },
+    ],
 };
 
 function game(lordFirst: boolean): GameState {
@@ -80,7 +127,7 @@ describe("state-based action LKI", () => {
     test.each([true, false])("preserves lord buffs for both deaths when lordFirst=%s", (lordFirst) => {
         const initial = game(lordFirst);
         const oldIds = [...initial.battlefield];
-        const result = checkStateBasedActions({ ...initial, pending: null }, []);
+        const result = performStateBasedActions({ ...initial, pending: null });
         if (!result.ok) throw new Error(result.error);
 
         const movedEvents = result.events.filter((event) => event.type === "cardMoved" && event.from === "battlefield");
@@ -97,5 +144,39 @@ describe("state-based action LKI", () => {
             });
             expect(event?.type === "cardMoved" ? event.after : undefined).toBeUndefined();
         }
+    });
+
+    test("withholds events while an SBA replacement decision is pending, then reports them once", () => {
+        const initial = createGame(
+            [zeroToughnessCreature, optionalExileReplacement],
+            [
+                { id: alice, deck: [zeroToughnessCreature.id, optionalExileReplacement.id] },
+                { id: bob, deck: [] },
+            ],
+        );
+        const creatureOnBattlefield = moveObject(initial, initial.players[alice]!.library[0]!, "battlefield")!;
+        const replacementOnBattlefield = moveObject(
+            creatureOnBattlefield.state,
+            creatureOnBattlefield.state.players[alice]!.library[0]!,
+            "battlefield",
+        )!;
+        const priorEvent: GameEvent = { type: "priorityPassed", player: alice, step: initial.turn.step };
+
+        const waiting = grantPriority(replacementOnBattlefield.state, [priorEvent], alice, 0);
+        if (!waiting.ok || !waiting.state.pending) throw new Error("Expected an SBA replacement decision");
+        expect(waiting.events).toEqual([]);
+        expect(waiting.state.stabilization?.pendingEvents).toContainEqual(priorEvent);
+        if (waiting.state.pending?.kind !== "yesNo") throw new Error("Expected an optional replacement decision");
+
+        const resumed = submitAnswer(waiting.state, {
+            player: alice,
+            decision: waiting.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+
+        if (!resumed.ok) throw new Error(resumed.error);
+        expect(resumed.events.filter((event) => event.type === "priorityPassed" && event.player === alice)).toHaveLength(1);
+        expect(resumed.events.filter((event) => event.type === "cardMoved" && event.from === "battlefield" && event.to === "exile")).toHaveLength(1);
+        expect(resumed.state.exile).toHaveLength(1);
     });
 });

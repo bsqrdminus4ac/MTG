@@ -1,8 +1,8 @@
-import { capitalize, type OfKind } from "../core/util";
+import { capitalize } from "../core/util";
 import type { Ability } from "./abilities";
-import type { AppliedEffect } from "./continuous";
+import type { AppliedEffect, ResolvedAppliedEffect } from "./continuous";
 import type { ProposedEvent } from "./events";
-import type { ObjectId, PlayerId } from "./ids";
+import type { ObjectId, PlayerId, RulesModKey } from "./ids";
 import type { ManaType } from "./mana";
 import type { Comparison, ObjectPredicate, PlayerPredicate, Predicate, StackPredicate } from "./predicates";
 import type { Binding, EvalScope, ObjectSnapshot, Target } from "./state";
@@ -66,13 +66,14 @@ export type PrimitiveEffect =
     | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>;
 
 export type PrimitiveEffectOperation =
-    | Readonly<{ kind: "changeZone"; event: OfKind<ProposedEvent, "zoneChange"> }>
     | Readonly<{ kind: "damageObject"; to: ObjectId; amount: number }>
     | Readonly<{ kind: "damagePlayer"; to: PlayerId; amount: number }>
     | Readonly<{ kind: "gainLife"; who: PlayerId; amount: number }>
     | Readonly<{ kind: "loseLife"; who: PlayerId; amount: number }>
     | Readonly<{ kind: "addMana"; mana: { type: ManaType; amount: number }[] }>
-    | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>;
+    | Readonly<{ kind: "applyContinuousEffect"; template: ResolvedAppliedEffect }>;
+
+export type PrimitiveEffectProposal = { kind: "inline"; operation: PrimitiveEffectOperation } | { kind: "proposed"; event: ProposedEvent };
 
 export const primitiveEffectKinds = {
     draw: true,
@@ -120,5 +121,6 @@ export interface EffectContext extends EvalScope {
     readonly legalTargets: readonly (readonly boolean[])[]; // per target index, computed once when resolution starts
     readonly sourceSnapshot: ObjectSnapshot;
     readonly sourceDescription: string; // for logging purposes, e.g. "the activated ability of [card name]"
+    readonly appliedReplacements?: readonly RulesModKey[]; // CR 614.5: inherited by events this effect proposes
     readonly resumeAs: "stack" | "mana" | "replacement"; // whether the effect is resolving as part of a stack entry or a mana ability
 }

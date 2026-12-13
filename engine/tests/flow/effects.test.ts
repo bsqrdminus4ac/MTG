@@ -842,7 +842,7 @@ describe("destroy effect", () => {
         const proposal = prepared.value[0];
         if (!proposal || proposal.kind !== "proposed") throw new Error("Expected destroy to propose a zone change");
         expect(proposal.event).toMatchObject({ kind: "zoneChange", object: target.newId, cause: { kind: "destroy" } });
-        const result = beginReplacement(target.state, [{ event: proposal.event, ctx }], { kind: "resolveEffect" });
+        const result = beginReplacement(target.state, [proposal.event], { kind: "resolveEffect" });
         if (!result.ok) throw new Error(result.error);
         if (result.status === "waiting") throw new Error("Expected destroy to complete without a replacement decision");
         const graveyardId = result.state.players[bob]?.graveyard.at(-1);

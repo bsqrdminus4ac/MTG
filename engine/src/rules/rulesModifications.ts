@@ -8,7 +8,7 @@ import { evalObjectPredicate, evalPlayerPredicate } from "../model/evalPredicate
 import type { EffectId, ObjectId, PlayerId, RulesModKey } from "../model/ids";
 import { refKey, storedKey } from "../model/layers";
 import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/mana";
-import type { AttackableTarget, EvalScope, GameState } from "../model/state";
+import type { AttackableTarget, EvalScope, GameState, ObjectSnapshot } from "../model/state";
 
 export const rulesModStoredKey = (id: EffectId, modIndex: number) => `${storedKey(id)}#${modIndex}` as RulesModKey;
 export const rulesModRefKey = (source: ObjectId, ref: AbilityRef, modIndex: number): RulesModKey => `${refKey(source, ref)}#${modIndex}` as RulesModKey;
@@ -298,7 +298,7 @@ function deriveRestrictionFromKeyword(state: GameState, rulesMods: RulesModInfo,
     }
 }
 
-export function rulesModAffectsObject(state: GameState, objId: ObjectId, modification: RulesModData): boolean {
+export function rulesModAffectsObject(state: GameState, objId: ObjectId, modification: RulesModData, enteringSnapshot?: ObjectSnapshot | undefined): boolean {
     switch (modification.affects.kind) {
         case "self":
             return modification.source === objId;
@@ -307,8 +307,9 @@ export function rulesModAffectsObject(state: GameState, objId: ObjectId, modific
         case "matchingObjects": {
             const obj = state.objects[objId];
             if (!obj) return false;
-            if (modification.affects.zones && !modification.affects.zones.includes(obj.zone)) return false;
-            const snapshot = snapshotObject(state, objId);
+            const zone = enteringSnapshot?.zone ?? obj.zone;
+            if (modification.affects.zones && !modification.affects.zones.includes(zone)) return false;
+            const snapshot = enteringSnapshot ?? snapshotObject(state, objId);
             if (!snapshot) return false;
             return isTrue(evalObjectPredicate({ source: modification.source, controller: modification.controller, bindings: {} }, snapshot, modification.affects.filter));
         }

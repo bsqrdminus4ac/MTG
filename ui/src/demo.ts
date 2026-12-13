@@ -1,4 +1,4 @@
-import { createGame, drawCardResult, moveObject, playerId, withPriorityDecision, type CardDefId, type GameState } from "@mtg/engine";
+import { changeZone, createGame, moveObject, playerId, proposeZoneChangeForDraw, withPriorityDecision, type CardDefId, type GameState, type PlayerId } from "@mtg/engine";
 
 import {
     ALL_DEFINITIONS,
@@ -47,6 +47,14 @@ export const BOB = playerId("Bob");
 const CYCLE = [forest, bear, mountain, bolt, discardLife, drake, skeins];
 const deck = (): CardDefId[] => Array.from({ length: 3 }, () => CYCLE.map((c) => c.id)).flat();
 
+function drawCardForGameStart(state: GameState, player: PlayerId): GameState {
+    const event = proposeZoneChangeForDraw(state, { kind: "draw", player });
+    if (!event.success) throw new Error("Unable to draw card");
+    const moveResult = changeZone(state, event.event);
+    if (!moveResult) throw new Error("Unable to draw card");
+    return moveResult.state;
+}
+
 /** Two players, unshuffled 21-card decks, and a 7-card hand each. */
 export function newDemoGame(): GameState {
     let state = createGame(ALL_DEFINITIONS, [
@@ -55,9 +63,7 @@ export function newDemoGame(): GameState {
     ]);
     for (const player of [ALICE, BOB]) {
         for (let i = 0; i < 7; i++) {
-            const result = drawCardResult(state, player);
-            if (!result.ok) throw new Error("Unable to draw card");
-            state = result.state;
+            state = drawCardForGameStart(state, player);
         }
     }
     // Drawing happened outside the engine's turn flow, so ask the opening question again.
@@ -130,9 +136,7 @@ export function triggeredAbilityTestGame(): GameState {
 
     for (const player of [ALICE, BOB]) {
         for (let i = 0; i < 5; i++) {
-            const result = drawCardResult(state, player);
-            if (!result.ok) throw new Error("Unable to draw card");
-            state = result.state;
+            state = drawCardForGameStart(state, player);
         }
     }
 

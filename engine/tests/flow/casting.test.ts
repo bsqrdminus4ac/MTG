@@ -142,6 +142,38 @@ const sacrificeOutletSpell = spell("casting-sacrifice-outlet", "Sacrifice Outlet
     { kind: "sacrifice", amount: 1, what: { kind: "hasType", type: "Creature" } },
 ]);
 
+function exileCreatureReplacement(id: string): CardDefinition {
+    return {
+        ...creature,
+        id: cardDefId(id),
+        name: "Exile Creature Replacement",
+        types: ["Enchantment"],
+        power: null,
+        toughness: null,
+        abilities: [
+            {
+                kind: "static",
+                activeZones: ["battlefield"],
+                effect: {
+                    affects: { kind: "matchingObjects", filter: { kind: "hasType", type: "Creature" }, zones: ["battlefield"] },
+                    modifications: [
+                        {
+                            kind: "replace",
+                            when: { kind: "zoneChange", from: "battlefield", to: "graveyard" },
+                            action: { kind: "changeDestination", to: "exile" },
+                            description: "Exile a creature instead of putting it into a graveyard.",
+                        },
+                    ],
+                },
+                text: "",
+            },
+        ],
+    };
+}
+
+const firstExileReplacement = exileCreatureReplacement("casting-first-exile-replacement");
+const secondExileReplacement = exileCreatureReplacement("casting-second-exile-replacement");
+
 const pitchBolt = spell(
     "casting-pitch-bolt",
     "Pitch Bolt",
@@ -362,6 +394,32 @@ const activatedSource: CardDefinition = {
 };
 
 describe("casting flows", () => {
+    test("resumes casting after a replacement choice during cost payment", () => {
+        const state = createTestGame([creature, sacrificeOutletSpell, firstExileReplacement, secondExileReplacement]);
+        const firstReplacement = moveDefinition(state, alice, firstExileReplacement, "battlefield");
+        const secondReplacement = moveDefinition(firstReplacement.state, alice, secondExileReplacement, "battlefield");
+        const victim = moveDefinition(secondReplacement.state, alice, creature, "battlefield");
+        const spellCard = moveDefinition(victim.state, alice, sacrificeOutletSpell, "hand");
+        const started = applyAction(spellCard.state, { type: "castSpell", player: alice, card: spellCard.newId });
+
+        if (!started.ok || started.state.pending?.kind !== "choose") throw new Error("Expected a sacrifice choice");
+        const selected = answerChoose(started.state, [chooseObject(started.state, victim.newId)]);
+        if (!selected.ok || selected.state.pending?.kind !== "yesNo") throw new Error("Expected final cost confirmation");
+        const committed = answerYesNo(selected.state, true);
+
+        if (!committed.ok || committed.state.pending?.kind !== "choose") throw new Error("Expected a replacement choice");
+        const replacementChoice = committed.state.pending.options[0];
+        if (!replacementChoice) throw new Error("Expected a replacement option");
+        const resumed = answerChoose(committed.state, [replacementChoice]);
+
+        if (!resumed.ok) throw new Error(resumed.error);
+        expect(resumed.state.stack.some((entry) => entry.kind === "spell")).toBe(true);
+        expect(resumed.state.exile).toHaveLength(1);
+        expect(resumed.events).toContainEqual(expect.objectContaining({ type: "cardMoved", from: "battlefield", to: "exile" }));
+        expect(resumed.state.pending?.kind).toBe("priority");
+        expect(resumed.state.pending?.id).not.toBe(committed.state.pending.id);
+    });
+
     test("offers only legal sacrifice choices, pays the cost, and puts a dies trigger on the stack", () => {
         const state = createTestGame([diesWatcher, sacrificeOutletSpell]);
         const victim = moveDefinition(state, alice, diesWatcher, "battlefield");

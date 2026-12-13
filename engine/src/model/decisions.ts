@@ -118,8 +118,10 @@ export type ReplacementContinuation =
     | { kind: "spellResolved" }
     | { kind: "stateBasedActions" }
     | { kind: "playLand"; player: PlayerId; land: ObjectId }
+    | { kind: "drawForTurn" }
     | { kind: "discardToHandSize" }
-    | { kind: "payCosts" };
+    | { kind: "payCosts" }
+    | { kind: "replacementFollowUp" };
 
 interface DecisionBase {
     readonly id: DecisionId;

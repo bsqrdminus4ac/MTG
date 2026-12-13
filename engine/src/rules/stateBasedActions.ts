@@ -1,30 +1,36 @@
-import { type ApplyResult, fail, ok } from "../core/result";
-import { withEntry } from "../core/util";
-import { beginReplacement } from "../flow/replacement";
+import { applySequentially, fail, ok, type ApplyResult } from "../core/result";
+import { withEntry, type OfKind } from "../core/util";
 import { snapshotObject } from "../model/characteristics";
-import type { EffectContext } from "../model/effects";
-import type { GameEvent, ProposedEvent } from "../model/events";
+import type { GameEvent, ProposedEvent, ZoneChangeCause } from "../model/events";
 import type { ObjectId } from "../model/ids";
 import type { GameState, ObjectSnapshot } from "../model/state";
 import { proposeZoneChange } from "./zoneChange";
 
-export function checkStateBasedActions(state: GameState, eventsSoFar: GameEvent[]): ApplyResult {
-    const checks = [checkFor0Life, checkDrawFromEmptyLibrary, checkPoison, clearTokens, checkFor0Toughness, checkForLethalDamage, checkFor0Loyalty, combinePlusMinusCounters, checkForWinner];
-    let currentState = state;
-    let changesMade = false;
-    for (const check of checks) {
-        const result = check(currentState);
-        if (!result.ok) return result;
-        currentState = result.state;
-        eventsSoFar.push(...result.events);
-        changesMade = result.changesMade || changesMade;
-        if (currentState.pending || currentState.winner) return ok(currentState, eventsSoFar);
-    }
+type MoveChecks = OfKind<ZoneChangeCause, "stateBasedAction">["check"];
 
-    if (changesMade && !currentState.winner) {
-        return checkStateBasedActions(currentState, eventsSoFar);
+export function collectStateBasedMoves(state: GameState): ProposedEvent[] {
+    return state.battlefield.flatMap((id) => {
+        const obj = state.objects[id];
+        const snapshot = snapshotObject(state, id);
+        if (!obj || !snapshot) return [];
+        const check = checkBattlefieldMoves(snapshot); // at most one reason per object
+        if (!check) return [];
+        const event = proposeZoneChange(state, id, "graveyard", { kind: "stateBasedAction", check }, snapshot);
+        return event ? [event] : [];
+    });
+}
+
+function checkBattlefieldMoves(snapshot: ObjectSnapshot): MoveChecks | null {
+    const battlefieldMoveChecks: Record<MoveChecks, (snapshot: ObjectSnapshot) => boolean> = { zeroToughness: checkFor0Toughness, lethalDamage: checkForLethalDamage, zeroLoyalty: checkFor0Loyalty };
+    for (const [checkName, check] of Object.entries(battlefieldMoveChecks)) {
+        if (check(snapshot)) return checkName as MoveChecks;
     }
-    return ok(currentState, eventsSoFar, changesMade);
+    return null;
+}
+
+export function applyDirectStateBasedActions(state: GameState): ApplyResult {
+    const directChecks = [checkFor0Life, checkDrawFromEmptyLibrary, checkPoison, clearTokens, combinePlusMinusCounters, checkForWinner];
+    return applySequentially(state, directChecks);
 }
 
 function checkForWinner(state: GameState): ApplyResult {
@@ -98,107 +104,20 @@ function clearTokens(state: GameState): ApplyResult {
 
 //TODO: Spell copying
 
-function checkFor0Toughness(state: GameState): ApplyResult {
-    const idsToMove: ObjectSnapshot[] = [];
-    for (const id of state.battlefield) {
-        const obj = state.objects[id];
-        if (!obj) return fail(`Unable to find obj ${id}`);
-        const snapshot = snapshotObject(state, id);
-        if (!snapshot) return fail(`Unable to locate characteristics of object #${obj.id}`);
-        if (snapshot.chars.types.includes("Creature") && (snapshot.chars.toughness ?? 0) <= 0) {
-            idsToMove.push(snapshot);
-        }
-    }
-    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
-    for (const snapshot of idsToMove) {
-        // TODO: Pass pre-batch state to changeZone so that it can generate the correct LKI for the event.
-        const event = proposeZoneChange(state, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroToughness" }, snapshot);
-        if (!event) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
-        const ctx: EffectContext = {
-            source: snapshot.id,
-            controller: snapshot.controller,
-            bindings: {},
-            targets: [],
-            legalTargets: [],
-            sourceSnapshot: snapshot,
-            sourceDescription: snapshot.chars.name,
-            resumeAs: "replacement",
-        };
-        moveEvents.push({ event, ctx });
-    }
-    const moveResult = beginReplacement(state, moveEvents, { kind: "stateBasedActions" }, []);
-    if (!moveResult.ok) return moveResult;
-    return ok(moveResult.state, moveResult.events, idsToMove.length > 0);
+function checkFor0Toughness(snapshot: ObjectSnapshot): boolean {
+    return snapshot.chars.types.includes("Creature") && (snapshot.chars.toughness ?? 0) <= 0;
 }
 
-function checkForLethalDamage(state: GameState): ApplyResult {
-    let currentState = state;
-    const events: GameEvent[] = [];
-    const idsToMove: ObjectSnapshot[] = [];
-    for (const id of state.battlefield) {
-        const obj = state.objects[id];
-        if (!obj) return fail(`Unable to find obj ${id}`);
-        const snapshot = snapshotObject(state, id);
-        if (!snapshot) return fail(`Unable to locate characteristics of object #${obj.id}`);
-        if (snapshot.chars.types.includes("Creature") && obj.damage >= (snapshot.chars.toughness ?? 0)) {
-            idsToMove.push(snapshot);
-        }
-    }
-    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
-    for (const snapshot of idsToMove) {
-        const event = proposeZoneChange(state, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "lethalDamage" }, snapshot);
-        if (!event) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
-        const ctx: EffectContext = {
-            source: snapshot.id,
-            controller: snapshot.controller,
-            bindings: {},
-            targets: [],
-            legalTargets: [],
-            sourceSnapshot: snapshot,
-            sourceDescription: snapshot.chars.name,
-            resumeAs: "replacement",
-        };
-        moveEvents.push({ event, ctx });
-    }
-    const moveResult = beginReplacement(state, moveEvents, { kind: "stateBasedActions" }, []);
-    if (!moveResult.ok) return moveResult;
-    return ok(moveResult.state, moveResult.events, idsToMove.length > 0);
+function checkForLethalDamage(snapshot: ObjectSnapshot): boolean {
+    return (
+        snapshot.chars.types.includes("Creature") && snapshot.damage >= (snapshot.chars.toughness ?? 0) && !snapshot.chars.abilities.some((a) => a.kind === "keyword" && a.keyword === "indestructible")
+    );
 }
 
 //TODO: Deathtouch
 
-function checkFor0Loyalty(state: GameState): ApplyResult {
-    let currentState = state;
-    const events: GameEvent[] = [];
-    const idsToMove: ObjectSnapshot[] = [];
-    for (const id of state.battlefield) {
-        const obj = state.objects[id];
-        if (!obj) return fail(`Unable to find obj ${id}`);
-        const snapshot = snapshotObject(state, id);
-        if (!snapshot) return fail(`Unable to locate characteristics of object #${obj.id}`);
-        if (snapshot.chars.types.includes("Planeswalker") && (obj.counters["loyalty"] ?? 0) <= 0) {
-            idsToMove.push(snapshot);
-        }
-    }
-    const moveEvents: { event: ProposedEvent; ctx: EffectContext }[] = [];
-    for (const snapshot of idsToMove) {
-        const event = proposeZoneChange(state, snapshot.id, "graveyard", { kind: "stateBasedAction", check: "zeroLoyalty" }, snapshot);
-        if (!event) return fail(`Unable to move object #${snapshot.id} to the graveyard`);
-        const ctx: EffectContext = {
-            source: snapshot.id,
-            controller: snapshot.controller,
-            bindings: {},
-            targets: [],
-            legalTargets: [],
-            sourceSnapshot: snapshot,
-            sourceDescription: snapshot.chars.name,
-            resumeAs: "replacement",
-        };
-        moveEvents.push({ event, ctx });
-    }
-    const moveResult = beginReplacement(state, moveEvents, { kind: "stateBasedActions" }, []);
-    if (!moveResult.ok) return moveResult;
-    return ok(moveResult.state, moveResult.events, idsToMove.length > 0);
+function checkFor0Loyalty(snapshot: ObjectSnapshot): boolean {
+    return snapshot.chars.types.includes("Planeswalker") && (snapshot.counters["loyalty"] ?? 0) <= 0;
 }
 
 //TODO: Legendary rule
