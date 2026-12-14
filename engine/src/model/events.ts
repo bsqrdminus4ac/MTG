@@ -111,6 +111,10 @@ export type ZoneChangeCause =
 export type ProposedEvent = { appliedReplacements?: RulesModKey[] } & (
     | { kind: "zoneChange"; object: ObjectId; from: Zone; to: Zone; cause: ZoneChangeCause; enteringWith?: EnteringState; source?: ObjectSnapshot; bindings?: Bindings }
     | { kind: "draw"; player: PlayerId; source?: ObjectSnapshot }
+    | { kind: "damageObject"; source: ObjectSnapshot; target: ObjectSnapshot; amount: number; isCombatDamage: boolean }
+    | { kind: "damagePlayer"; source: ObjectSnapshot; target: PlayerId; amount: number; isCombatDamage: boolean }
+    | { kind: "gainLife"; who: PlayerId; amount: number; source?: ObjectSnapshot }
+    | { kind: "loseLife"; who: PlayerId; amount: number; source?: ObjectSnapshot }
 );
 
 //#endregion

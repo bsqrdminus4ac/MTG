@@ -19,7 +19,7 @@ import {
     type StackLeaf,
     type StackPredicate,
 } from "./predicates";
-import { replacementSubjectSnapshot } from "./replacement";
+import { zoneChangeSubjectSnapshot } from "./replacement";
 import type { EvalScope, GameState, ObjectSnapshot, StackEntry } from "./state";
 
 export function evalPredicate<T extends { kind: string }>(predicate: Predicate<T>, evalFunc: (leaf: T) => Result<boolean>): Result<boolean> {
@@ -182,7 +182,7 @@ function evalProposedEventLeaf(state: GameState, scope: EvalScope, event: Propos
     switch (predicate.kind) {
         case "zoneChange": {
             if (event.kind !== "zoneChange") return goodResult(false);
-            const objectSnapshot = replacementSubjectSnapshot(state, event);
+            const objectSnapshot = zoneChangeSubjectSnapshot(state, event);
             return goodResult(
                 (!predicate.from || event.from === predicate.from) &&
                     (!predicate.to || event.to === predicate.to) &&
@@ -196,6 +196,46 @@ function evalProposedEventLeaf(state: GameState, scope: EvalScope, event: Propos
                 (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.player, predicate.player))) &&
                     (!predicate.source || (event.source !== undefined && isTrue(evalObjectPredicate(scope, event.source, predicate.source)))),
             );
+        case "damageObject": {
+            if (event.kind !== "damageObject") return goodResult(false);
+            return goodResult(
+                !predicate.source ||
+                    (isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
+                        (!predicate.target || isTrue(evalObjectPredicate(scope, event.target, predicate.target))) &&
+                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)) &&
+                        (predicate.isCombatDamage === undefined || event.isCombatDamage === predicate.isCombatDamage)),
+            );
+        }
+        case "damagePlayer": {
+            if (event.kind !== "damagePlayer") return goodResult(false);
+            return goodResult(
+                !predicate.source ||
+                    (isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
+                        (!predicate.target || isTrue(evalPlayerPredicate(state, scope, event.target, predicate.target))) &&
+                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)) &&
+                        (predicate.isCombatDamage === undefined || event.isCombatDamage === predicate.isCombatDamage)),
+            );
+        }
+        case "gainLife": {
+            if (event.kind !== "gainLife") return goodResult(false);
+            return goodResult(
+                !predicate.source ||
+                    (event.source !== undefined &&
+                        isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
+                        (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.who, predicate.player))) &&
+                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value))),
+            );
+        }
+        case "loseLife": {
+            if (event.kind !== "loseLife") return goodResult(false);
+            return goodResult(
+                !predicate.source ||
+                    (event.source !== undefined &&
+                        isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
+                        (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.who, predicate.player))) &&
+                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value))),
+            );
+        }
         default:
             return assertNever(predicate);
     }

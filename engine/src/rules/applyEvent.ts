@@ -4,7 +4,7 @@ import type { ReplacementData } from "../model/continuous";
 import { type Effect } from "../model/effects";
 import type { GameEvent, ProposedEvent } from "../model/events";
 import type { PlayerId } from "../model/ids";
-import type { EnterWithAction } from "../model/replacement";
+import type { AmountOp, EnterWithAction } from "../model/replacement";
 import type { EvalScope, GameState } from "../model/state";
 import { resolveAmount } from "./conditions";
 import { choosingPlayer, replacementsAffectingEvent } from "./replacement";
@@ -85,6 +85,14 @@ export function applyReplacementToEvent(state: GameState, proposedEvent: Propose
         case "instead": {
             return { ok: true, kind: "replaced", now: [], then: replacement.modification.action.do, replacement, systemEvent };
         }
+        case "modifyAmount": {
+            if (!("amount" in proposedEvent)) return fail("Amount modification events can only be applied to event types with amounts in them, not" + proposedEvent.kind);
+            const newEvent: ProposedEvent = {
+                ...proposedEvent,
+                amount: Math.max(0, replacement.modification.action.ops.reduce(applyOp, proposedEvent.amount)),
+            };
+            return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent };
+        }
         default:
             return assertNever(replacement.modification.action);
     }
@@ -111,4 +119,18 @@ function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, "zoneCh
             ...(tapped !== undefined ? { tapped } : {}),
         },
     });
+}
+
+function applyOp(amount: number, op: AmountOp): number {
+    switch (op.op) {
+        case "set":
+            return op.value;
+        case "add":
+            return amount + op.value;
+        case "subtract":
+            return amount - op.value;
+        case "multiply":
+            const newVal = amount * op.value;
+            return op.round === "down" ? Math.floor(newVal) : Math.ceil(newVal);
+    }
 }

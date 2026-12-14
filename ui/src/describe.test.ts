@@ -1,5 +1,5 @@
 import { bolt, forest, gloriousAnthem, grove, skeins, wingSplicer } from "@mtg/definitions";
-import { abilityText, nextID, type EffectId, type GameState, type ObjectId } from "@mtg/engine";
+import { abilityText, getCharacteristics, nextID, type EffectId, type GameState, type ObjectId } from "@mtg/engine";
 import { describe, expect, test } from "vitest";
 import { ALICE, newDemoGame } from "./demo";
 import {
@@ -123,6 +123,22 @@ describe("text describers", () => {
                 description: "",
             }),
         ).toBe("may do you gain 1 life instead when you would draw a card");
+        expect(
+            describeModification({
+                kind: "replace",
+                when: { kind: "damagePlayer", target: { kind: "you" } },
+                action: {
+                    kind: "modifyAmount",
+                    ops: [
+                        { op: "add", value: 2 },
+                        { op: "multiply", value: 2, round: "up" },
+                        { op: "subtract", value: 1 },
+                        { op: "set", value: 5 },
+                    ],
+                },
+                description: "",
+            }),
+        ).toBe("modify the amount by add 2, then multiply it by 2, rounding up, then subtract 1, then set it to 5 when you would be dealt damage");
     });
 
     test("static abilities describe their affected objects and all modifications", () => {
@@ -312,6 +328,85 @@ describe("text describers", () => {
                 sourceName: "Thoughtleech",
             }),
         ).toBe("Replacement effect from Thoughtleech prevents Alice drawing a card");
+    });
+
+    test("describes new proposed events", () => {
+        const state = newDemoGame();
+        const forestObject = Object.values(state.objects).find((object) => object.definitionId === forest.id);
+        if (!forestObject) throw new Error("Expected a Forest in the demo game");
+        const forestChars = getCharacteristics(state, forestObject.id);
+        if (!forestChars) throw new Error("Expected Forest characteristics");
+        const source = {
+            id: forestObject.id,
+            chars: forestChars,
+            controller: forestObject.controller,
+            owner: forestObject.owner,
+            zone: forestObject.zone,
+            tapped: forestObject.tapped,
+            damage: forestObject.damage,
+            counters: forestObject.counters,
+            timestamp: forestObject.timestamp,
+        };
+
+        expect(
+            describeEvent(state, {
+                type: "replacementApplied",
+                event: { kind: "damageObject", source, target: source, amount: 3, isCombatDamage: false },
+                replacement: {
+                    kind: "replace",
+                    when: { kind: "damageObject", amount: { op: "==", value: 3 } },
+                    action: { kind: "skip" },
+                    description: "",
+                },
+                source: forestObject.id,
+                sourceName: "Bolt",
+            }),
+        ).toBe(`Replacement effect from Bolt applies to Forest (#${forestObject.id}) dealing 3 damage to Forest (#${forestObject.id}): prevent the event`);
+
+        expect(
+            describeEvent(state, {
+                type: "replacementApplied",
+                event: { kind: "damagePlayer", source, target: ALICE, amount: 2, isCombatDamage: true },
+                replacement: {
+                    kind: "replace",
+                    when: { kind: "damagePlayer", target: { kind: "you" }, isCombatDamage: true },
+                    action: { kind: "skip" },
+                    description: "",
+                },
+                source: forestObject.id,
+                sourceName: "Damage Replacement",
+            }),
+        ).toBe(`Replacement effect from Damage Replacement applies to Forest (#${forestObject.id}) dealing 2 damage to Alice as combat damage: prevent the event`);
+
+        expect(
+            describeEvent(state, {
+                type: "replacementApplied",
+                event: { kind: "gainLife", who: ALICE, amount: 4, source },
+                replacement: {
+                    kind: "replace",
+                    when: { kind: "gainLife", player: { kind: "you" }, amount: { op: ">=", value: 4 } },
+                    action: { kind: "skip" },
+                    description: "",
+                },
+                source: forestObject.id,
+                sourceName: "Life Replacement",
+            }),
+        ).toBe(`Replacement effect from Life Replacement applies to Alice gaining 4 life from Forest (#${forestObject.id}): prevent the event`);
+
+        expect(
+            describeEvent(state, {
+                type: "replacementApplied",
+                event: { kind: "loseLife", who: ALICE, amount: 1 },
+                replacement: {
+                    kind: "replace",
+                    when: { kind: "loseLife", player: { kind: "you" } },
+                    action: { kind: "skip" },
+                    description: "",
+                },
+                source: forestObject.id,
+                sourceName: "Life Loss Replacement",
+            }),
+        ).toBe("Replacement effect from Life Loss Replacement applies to Alice losing 1 life: prevent the event");
     });
 
     test("ability text is read from the authored text", () => {

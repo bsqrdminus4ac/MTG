@@ -180,11 +180,18 @@ function executeInlineEffect(state: GameState, ctx: EffectContext, effect: Primi
     let currentState = state;
     const events: GameEvent[] = [];
     for (const proposal of prepared.value) {
-        if (proposal.kind !== "inline") throw new Error("Expected an inline effect operation");
-        const result = executeInlineOperation(currentState, ctx, proposal.operation);
-        if (!result.ok) throw new Error(result.error);
-        currentState = result.state;
-        events.push(...result.events);
+        if (proposal.kind === "inline") {
+            const result = executeInlineOperation(currentState, ctx, proposal.operation);
+            if (!result.ok) throw new Error(result.error);
+            currentState = result.state;
+            events.push(...result.events);
+        } else {
+            const result = beginReplacement(currentState, [proposal.event], { kind: "resolveEffect" });
+            if (!result.ok) throw new Error(result.error);
+            if (result.status === "waiting") throw new Error("Expected proposed effect to complete without a decision");
+            currentState = result.state;
+            events.push(...result.events);
+        }
     }
     return { state: currentState, events };
 }

@@ -1,5 +1,5 @@
 import type { FlowResult } from "../core/result";
-import { assertNever } from "../core/util";
+import { type OfKind } from "../core/util";
 import { snapshotObject } from "./characteristics";
 import type { ReplacementContinuation } from "./decisions";
 import type { Amount, Effect } from "./effects";
@@ -12,24 +12,22 @@ import { previewEntering } from "./zones";
 export type ReplacementModification = { kind: "replace"; when: ProposedEventPredicate; action: ReplacementAction; description: string; isOptional?: boolean };
 
 export type EnterWithAction = { tapped?: boolean; counters?: Record<string, Amount> };
+export type AmountOp = { op: "set"; value: number } | { op: "add"; value: number } | { op: "subtract"; value: number } | { op: "multiply"; value: number; round: "up" | "down" };
 
-export type ReplacementAction = { kind: "skip" } | { kind: "changeDestination"; to: Zone } | { kind: "enterWith"; changes: EnterWithAction } | { kind: "instead"; do: Effect[] };
+export type ReplacementAction =
+    | { kind: "skip" }
+    | { kind: "changeDestination"; to: Zone }
+    | { kind: "enterWith"; changes: EnterWithAction }
+    | { kind: "instead"; do: Effect[] }
+    | { kind: "modifyAmount"; ops: AmountOp[] };
 
 export type ReplacementResult = FlowResult<{ resume: ReplacementContinuation }>;
 
-export function replacementSubjectSnapshot(state: GameState, event: ProposedEvent): ObjectSnapshot | undefined {
-    switch (event.kind) {
-        case "zoneChange": {
-            if (event.to === "battlefield") {
-                // If the object is entering the battlefield, we need to do a dry run of what its snapshot would be after is entered, since it may have changed characteristics due to other continuous effects.
-                return previewEntering(state, event);
-            } else {
-                return snapshotObject(state, event.object);
-            }
-        }
-        case "draw":
-            return undefined;
-        default:
-            return assertNever(event);
+export function zoneChangeSubjectSnapshot(state: GameState, event: OfKind<ProposedEvent, "zoneChange">): ObjectSnapshot | undefined {
+    if (event.to === "battlefield") {
+        // If the object is entering the battlefield, we need to do a dry run of what its snapshot would be after is entered, since it may have changed characteristics due to other continuous effects.
+        return previewEntering(state, event);
+    } else {
+        return snapshotObject(state, event.object);
     }
 }

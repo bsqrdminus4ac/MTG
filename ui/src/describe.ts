@@ -7,6 +7,7 @@ import {
     type AbilityRef,
     type Action,
     type Amount,
+    type AmountOp,
     type Answer,
     type AppliedEffect,
     type ChoiceValue,
@@ -169,6 +170,32 @@ function describeProposedEventPredicate(predicate: ProposedEventPredicate): stri
             const player = predicate.player ? describePlayerPredicate(predicate.player) : "a player";
             return `${player} would draw a card`;
         }
+        case "damageObject": {
+            const target = predicate.target ? describeObjectPredicate(predicate.target) : "an object";
+            const source = predicate.source ? ` by ${describeObjectPredicate(predicate.source)}` : "";
+            const amount = predicate.amount ? ` ${describeNumberTest(predicate.amount)} damage` : " damage";
+            const combat = predicate.isCombatDamage === undefined ? "" : predicate.isCombatDamage ? " as combat damage" : " as noncombat damage";
+            return `${target} would be dealt${amount}${source}${combat}`;
+        }
+        case "damagePlayer": {
+            const target = predicate.target ? describePlayerPredicate(predicate.target) : "a player";
+            const source = predicate.source ? ` by ${describeObjectPredicate(predicate.source)}` : "";
+            const amount = predicate.amount ? ` ${describeNumberTest(predicate.amount)} damage` : " damage";
+            const combat = predicate.isCombatDamage === undefined ? "" : predicate.isCombatDamage ? " as combat damage" : " as noncombat damage";
+            return `${target} would be dealt${amount}${source}${combat}`;
+        }
+        case "gainLife": {
+            const player = predicate.player ? describePlayerPredicate(predicate.player) : "a player";
+            const source = predicate.source ? ` from ${describeObjectPredicate(predicate.source)}` : "";
+            const amount = predicate.amount ? ` ${describeNumberTest(predicate.amount)} life` : " life";
+            return `${player} would gain${amount}${source}`;
+        }
+        case "loseLife": {
+            const player = predicate.player ? describePlayerPredicate(predicate.player) : "a player";
+            const source = predicate.source ? ` from ${describeObjectPredicate(predicate.source)}` : "";
+            const amount = predicate.amount ? ` ${describeNumberTest(predicate.amount)} life` : " life";
+            return `${player} would lose${amount}${source}`;
+        }
         default:
             return unreachable(predicate);
     }
@@ -192,8 +219,25 @@ function describeReplacementAction(action: Extract<Modification, { kind: "replac
         }
         case "instead":
             return `do ${describeEffects(action.do)} instead`;
+        case "modifyAmount":
+            return `modify the amount by ${action.ops.map(describeAmountOp).join(", then ")}`;
         default:
             return unreachable(action);
+    }
+}
+
+function describeAmountOp(op: AmountOp): string {
+    switch (op.op) {
+        case "set":
+            return `set it to ${op.value}`;
+        case "add":
+            return `add ${op.value}`;
+        case "subtract":
+            return `subtract ${op.value}`;
+        case "multiply":
+            return `multiply it by ${op.value}, rounding ${op.round}`;
+        default:
+            return unreachable(op);
     }
 }
 
@@ -853,6 +897,14 @@ function describeProposedEvent(state: GameState, event: ProposedEvent): string {
             return `${nameOf(state, event.object, true)} moving from ${event.from} to ${event.to}`;
         case "draw":
             return `${event.player} drawing a card`;
+        case "damageObject":
+            return `${event.source.chars.name} (#${event.source.id}) dealing ${event.amount} damage to ${event.target.chars.name} (#${event.target.id})${event.isCombatDamage ? " as combat damage" : ""}`;
+        case "damagePlayer":
+            return `${event.source.chars.name} (#${event.source.id}) dealing ${event.amount} damage to ${event.target}${event.isCombatDamage ? " as combat damage" : ""}`;
+        case "gainLife":
+            return `${event.who} gaining ${event.amount} life${event.source ? ` from ${event.source.chars.name} (#${event.source.id})` : ""}`;
+        case "loseLife":
+            return `${event.who} losing ${event.amount} life${event.source ? ` from ${event.source.chars.name} (#${event.source.id})` : ""}`;
         default:
             return unreachable(event);
     }

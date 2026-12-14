@@ -9,7 +9,7 @@ import type { StaticEffect } from "../../src/model/continuous";
 import type { Effect, EffectContext, PrimitiveEffect } from "../../src/model/effects";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, playerId, type ObjectId } from "../../src/model/ids";
-import type { ReplacementModification } from "../../src/model/replacement";
+import type { AmountOp, ReplacementModification } from "../../src/model/replacement";
 import type { GameState, Target } from "../../src/model/state";
 import { preparePrimitiveEffect } from "../../src/rules/effects";
 import { detectTriggers } from "../../src/rules/triggers";
@@ -185,6 +185,20 @@ function replaceDrawWithEffects(id: string, name: string, effects: Effect[]): Ca
     );
 }
 
+function amountModificationReplacement(id: string, name: string, ops: AmountOp[]): CardDefinition {
+    return replacementCard(
+        id,
+        name,
+        { kind: "matchingPlayers", filter: { kind: "anyPlayer" } },
+        {
+            kind: "replace",
+            when: { kind: "gainLife", player: { kind: "anyPlayer" } },
+            action: { kind: "modifyAmount", ops },
+            description: `Modify gained life amounts.`,
+        },
+    );
+}
+
 function enterFromLibrary(state: GameState, card: ObjectId) {
     const snapshot = snapshotObject(state, card);
     if (!snapshot) throw new Error("Expected the entering card to have a snapshot");
@@ -259,6 +273,70 @@ function expectExiled(state: GameState, creature: ObjectId, definition: CardDefi
 }
 
 describe("creature death replacement", () => {
+    test.each([
+        ["set", [{ op: "set", value: 5 }], 25],
+        ["add", [{ op: "add", value: 3 }], 25],
+        ["subtract", [{ op: "subtract", value: 3 }], 20],
+        ["multiply", [{ op: "multiply", value: 2, round: "down" }], 24],
+    ] satisfies [string, AmountOp[], number][])("modifies gained life with %s", (_label, ops, expectedLife) => {
+        const replacement = amountModificationReplacement(`modify-life-${_label}`, `${_label} Life`, ops);
+        const { state } = setupWithReplacements([replacement]);
+        const source = Object.values(state.objects).find((object) => object.definitionId === replacement.id);
+        if (!source) throw new Error("Expected the replacement source");
+
+        const result = resolvePrimitiveThroughReplacement(state, effectContext(state, source.id), {
+            kind: "gainLife",
+            who: { kind: "player", who: "controller" },
+            amount: 2,
+        });
+
+        expect(result.state.players[alice]?.life).toBe(expectedLife);
+        if (_label !== "subtract") {
+            expect(result.events).toContainEqual(expect.objectContaining({ type: "lifeChanged", player: alice }));
+        }
+        expect(result.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: replacement.name }));
+    });
+
+    test("rounds multiplied amounts up or down", () => {
+        const roundDown = amountModificationReplacement("round-life-down", "Round Life Down", [{ op: "multiply", value: 1.5, round: "down" }]);
+        const roundDownSetup = setupWithReplacements([roundDown]);
+        const roundDownSource = Object.values(roundDownSetup.state.objects).find((object) => object.definitionId === roundDown.id);
+        if (!roundDownSource) throw new Error("Expected the round-down replacement source");
+        const downResult = resolvePrimitiveThroughReplacement(roundDownSetup.state, effectContext(roundDownSetup.state, roundDownSource.id), {
+            kind: "gainLife",
+            who: { kind: "player", who: "controller" },
+            amount: 3,
+        });
+        expect(downResult.state.players[alice]?.life).toBe(24);
+
+        const roundUp = amountModificationReplacement("round-life-up", "Round Life Up", [{ op: "multiply", value: 1.5, round: "up" }]);
+        const roundUpSetup = setupWithReplacements([roundUp]);
+        const roundUpSource = Object.values(roundUpSetup.state.objects).find((object) => object.definitionId === roundUp.id);
+        if (!roundUpSource) throw new Error("Expected the round-up replacement source");
+        const upResult = resolvePrimitiveThroughReplacement(roundUpSetup.state, effectContext(roundUpSetup.state, roundUpSource.id), {
+            kind: "gainLife",
+            who: { kind: "player", who: "controller" },
+            amount: 3,
+        });
+        expect(upResult.state.players[alice]?.life).toBe(25);
+    });
+
+    test("clamps modified amounts to zero", () => {
+        const replacement = amountModificationReplacement("clamp-life", "Clamp Life", [{ op: "subtract", value: 5 }]);
+        const { state } = setupWithReplacements([replacement]);
+        const source = Object.values(state.objects).find((object) => object.definitionId === replacement.id);
+        if (!source) throw new Error("Expected the replacement source");
+
+        const result = resolvePrimitiveThroughReplacement(state, effectContext(state, source.id), {
+            kind: "gainLife",
+            who: { kind: "player", who: "controller" },
+            amount: 2,
+        });
+
+        expect(result.state.players[alice]?.life).toBe(20);
+        expect(result.events).not.toContainEqual(expect.objectContaining({ type: "lifeChanged", player: alice }));
+    });
+
     test("exiles a creature destroyed by an effect", () => {
         const { state, source, creature } = setup();
         const context = effectContext(state, source, [[{ kind: "object", id: creature }]]);

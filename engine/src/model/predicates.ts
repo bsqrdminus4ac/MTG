@@ -91,5 +91,10 @@ type _EventLeafKeysAreGameEvents = AssertExtends<TriggerEvent, GameEvent["type"]
 
 export type ProposedEventLeaf =
     | Readonly<{ kind: "zoneChange"; from?: Zone; to?: Zone; object?: ObjectPredicate; cause?: ZoneChangeCause["kind"][] }>
-    | Readonly<{ kind: "drawCard"; player?: PlayerPredicate; source?: ObjectPredicate }>;
+    | Readonly<{ kind: "drawCard"; player?: PlayerPredicate; source?: ObjectPredicate }>
+    | Readonly<{ kind: "damageObject"; target?: ObjectPredicate; source?: ObjectPredicate; isCombatDamage?: boolean; amount?: NumberTest }>
+    | Readonly<{ kind: "damagePlayer"; target?: PlayerPredicate; source?: ObjectPredicate; isCombatDamage?: boolean; amount?: NumberTest }>
+    | Readonly<{ kind: "gainLife"; player?: PlayerPredicate; source?: ObjectPredicate; amount?: NumberTest }>
+    | Readonly<{ kind: "loseLife"; player?: PlayerPredicate; source?: ObjectPredicate; amount?: NumberTest }>;
+
 export type ProposedEventPredicate = Predicate<ProposedEventLeaf>;

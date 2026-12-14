@@ -1,6 +1,6 @@
 import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
 import { assertNever } from "../core/util";
-import { getCardName } from "../model/characteristics";
+import { getCardName, snapshotObject } from "../model/characteristics";
 import type { ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext, EffectTarget, PlayerRef, PrimitiveEffect, PrimitiveEffectOperation, PrimitiveEffectProposal } from "../model/effects";
 import type { ProposedEvent } from "../model/events";
@@ -21,9 +21,13 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             return withTargets(state, ctx, effect.to, (targets) => {
                 const proposed: PrimitiveEffectProposal[] = [];
                 for (const target of targets) {
-                    if (target.kind === "player") proposed.push({ kind: "inline", operation: { kind: "damagePlayer", amount: a.value, to: target.id } });
-                    else if (target.kind === "object") proposed.push({ kind: "inline", operation: { kind: "damageObject", amount: a.value, to: target.id } });
-                    else return fail("Damage cannot be dealt to spells/abilities on the stack");
+                    if (target.kind === "player")
+                        proposed.push({ kind: "proposed", event: { kind: "damagePlayer", source: ctx.sourceSnapshot, amount: a.value, target: target.id, isCombatDamage: false } });
+                    else if (target.kind === "object") {
+                        const snapshot = snapshotObject(state, target.id);
+                        if (!snapshot) continue;
+                        proposed.push({ kind: "proposed", event: { kind: "damageObject", source: ctx.sourceSnapshot, amount: a.value, target: snapshot, isCombatDamage: false } });
+                    } else return fail("Damage cannot be dealt to spells/abilities on the stack");
                 }
                 return goodResult(proposed);
             });
@@ -47,7 +51,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
                 const proposed: PrimitiveEffectProposal[] = [];
                 for (const target of targets) {
                     if (target.kind !== "player") return fail("Only players can gain life");
-                    proposed.push({ kind: "inline", operation: { kind: "gainLife", who: target.id, amount: a.value } });
+                    proposed.push({ kind: "proposed", event: { kind: "gainLife", who: target.id, amount: a.value } });
                 }
                 return goodResult(proposed);
             });
@@ -59,7 +63,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
                 const proposed: PrimitiveEffectProposal[] = [];
                 for (const target of targets) {
                     if (target.kind !== "player") return fail("Only players can lose life");
-                    proposed.push({ kind: "inline", operation: { kind: "loseLife", who: target.id, amount: a.value } });
+                    proposed.push({ kind: "proposed", event: { kind: "loseLife", who: target.id, amount: a.value } });
                 }
                 return goodResult(proposed);
             });
@@ -126,14 +130,6 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
 
 export function executeInlineOperation(state: GameState, ctx: EffectContext, operation: PrimitiveEffectOperation): ApplyResult {
     switch (operation.kind) {
-        case "damageObject":
-            return damageObject(state, operation.to, ctx.sourceSnapshot, operation.amount, false);
-        case "damagePlayer":
-            return damagePlayer(state, operation.to, ctx.sourceSnapshot, operation.amount, false);
-        case "gainLife":
-            return gainLife(state, operation.who, operation.amount);
-        case "loseLife":
-            return loseLife(state, operation.who, operation.amount);
         case "addMana":
             return applySequentially(
                 state,
@@ -154,6 +150,14 @@ export function executeFinalProposedEvent(state: GameState, event: ProposedEvent
             const moved = changeZone(state, event);
             return moved ? ok(moved.state, moved.events) : ok(state, []);
         }
+        case "damageObject":
+            return damageObject(state, event.target.id, event.source, event.amount, event.isCombatDamage);
+        case "damagePlayer":
+            return damagePlayer(state, event.target, event.source, event.amount, event.isCombatDamage);
+        case "gainLife":
+            return gainLife(state, event.who, event.amount);
+        case "loseLife":
+            return loseLife(state, event.who, event.amount);
         default:
             return assertNever(event);
     }

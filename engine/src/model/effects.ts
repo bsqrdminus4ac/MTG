@@ -2,7 +2,7 @@ import { capitalize } from "../core/util";
 import type { Ability } from "./abilities";
 import type { AppliedEffect, ResolvedAppliedEffect } from "./continuous";
 import type { ProposedEvent } from "./events";
-import type { ObjectId, PlayerId, RulesModKey } from "./ids";
+import type { RulesModKey } from "./ids";
 import type { ManaType } from "./mana";
 import type { Comparison, ObjectPredicate, PlayerPredicate, Predicate, StackPredicate } from "./predicates";
 import type { Binding, EvalScope, ObjectSnapshot, Target } from "./state";
@@ -65,13 +65,7 @@ export type PrimitiveEffect =
     | Readonly<{ kind: "discard"; cards: BindingRef }>
     | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>;
 
-export type PrimitiveEffectOperation =
-    | Readonly<{ kind: "damageObject"; to: ObjectId; amount: number }>
-    | Readonly<{ kind: "damagePlayer"; to: PlayerId; amount: number }>
-    | Readonly<{ kind: "gainLife"; who: PlayerId; amount: number }>
-    | Readonly<{ kind: "loseLife"; who: PlayerId; amount: number }>
-    | Readonly<{ kind: "addMana"; mana: { type: ManaType; amount: number }[] }>
-    | Readonly<{ kind: "applyContinuousEffect"; template: ResolvedAppliedEffect }>;
+export type PrimitiveEffectOperation = Readonly<{ kind: "addMana"; mana: { type: ManaType; amount: number }[] }> | Readonly<{ kind: "applyContinuousEffect"; template: ResolvedAppliedEffect }>;
 
 export type PrimitiveEffectProposal = { kind: "inline"; operation: PrimitiveEffectOperation } | { kind: "proposed"; event: ProposedEvent };
 
