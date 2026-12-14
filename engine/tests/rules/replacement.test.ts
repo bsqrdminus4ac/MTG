@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { type FlowResult } from "../../src/core/result";
-import { applyReplacementDecision, beginReplacement, performCardDraw } from "../../src/flow/replacement";
+import { submitAnswer } from "../../src/engine";
+import { applyReplacementDecision, beginReplacement, handleOptionalReplacementDecision, performCardDraw } from "../../src/flow/replacement";
 import { performStateBasedActions } from "../../src/flow/stateBasedActions";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
-import type { EffectContext, PrimitiveEffect } from "../../src/model/effects";
+import type { Effect, EffectContext, PrimitiveEffect } from "../../src/model/effects";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, playerId, type ObjectId } from "../../src/model/ids";
 import type { ReplacementModification } from "../../src/model/replacement";
@@ -170,6 +171,20 @@ function setupWithReplacements(replacements: readonly CardDefinition[], creature
     return { state, creatureCard };
 }
 
+function replaceDrawWithEffects(id: string, name: string, effects: Effect[]): CardDefinition {
+    return replacementCard(
+        id,
+        name,
+        { kind: "matchingObjects", filter: { kind: "inZone", zone: "library" } },
+        {
+            kind: "replace",
+            when: { kind: "zoneChange", cause: ["draw"] },
+            action: { kind: "instead", do: effects },
+            description: `Replace a draw with ${name}'s effect.`,
+        },
+    );
+}
+
 function enterFromLibrary(state: GameState, card: ObjectId) {
     const snapshot = snapshotObject(state, card);
     if (!snapshot) throw new Error("Expected the entering card to have a snapshot");
@@ -179,13 +194,23 @@ function enterFromLibrary(state: GameState, card: ObjectId) {
     if (!result.ok) throw new Error(result.error);
     let currentState = result.state;
     const events = [...result.events];
-    while (currentState.replacement && currentState.pending?.kind === "choose" && currentState.pending.then.kind === "chooseReplacementEffect") {
-        const choice = currentState.pending.options[0];
-        if (!choice) throw new Error("Expected a replacement effect choice");
-        const selected = applyReplacementDecision(currentState, { kind: "choice", chosen: [choice] });
-        if (!selected.ok) throw new Error(selected.error);
-        currentState = selected.state;
-        events.push(...selected.events);
+    while (currentState.replacement) {
+        const decision = currentState.pending;
+        if (decision?.kind === "choose" && decision.then.kind === "chooseReplacementEffect") {
+            const choice = decision.options[0];
+            if (!choice) throw new Error("Expected a replacement effect choice");
+            const selected = applyReplacementDecision(currentState, [choice]);
+            if (!selected.ok) throw new Error(selected.error);
+            currentState = selected.state;
+            events.push(...selected.events);
+        } else if (decision?.kind === "yesNo" && decision.then.kind === "optionalReplacementEffect") {
+            const selected = handleOptionalReplacementDecision(currentState, true);
+            if (!selected.ok) throw new Error(selected.error);
+            currentState = selected.state;
+            events.push(...selected.events);
+        } else {
+            throw new Error("Expected a replacement effect decision");
+        }
     }
     if (currentState.replacement) throw new Error("Expected replacement processing to complete");
     const moved = events.find((event) => event.type === "cardMoved" && event.oldId === card);
@@ -288,10 +313,10 @@ describe("creature death replacement", () => {
         expect(prompted.status).toBe("waiting");
         expect(prompted.state.pending).toMatchObject({
             kind: "yesNo",
-            then: { kind: "chooseReplacementEffect" },
+            then: { kind: "optionalReplacementEffect" },
         });
 
-        const accepted = applyReplacementDecision(prompted.state, { kind: "optional", chosen: true });
+        const accepted = handleOptionalReplacementDecision(prompted.state, true);
         if (!accepted.ok) throw new Error(accepted.error);
         const acceptedMove = accepted.events.find((gameEvent) => gameEvent.type === "cardMoved" && gameEvent.oldId === creatureCard);
         expect(acceptedMove).toMatchObject({ type: "cardMoved", to: "battlefield" });
@@ -299,13 +324,56 @@ describe("creature death replacement", () => {
         expect(accepted.state.objects[acceptedMove.newId]).toMatchObject({ zone: "battlefield", tapped: true });
         expect(accepted.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Optional Enter Tapped" }));
 
-        const declined = applyReplacementDecision(prompted.state, { kind: "optional", chosen: false });
+        const declined = handleOptionalReplacementDecision(prompted.state, false);
         if (!declined.ok) throw new Error(declined.error);
         const declinedMove = declined.events.find((gameEvent) => gameEvent.type === "cardMoved" && gameEvent.oldId === creatureCard);
         expect(declinedMove).toMatchObject({ type: "cardMoved", to: "battlefield" });
         if (!declinedMove || declinedMove.type !== "cardMoved") throw new Error("Expected the creature to enter the battlefield");
         expect(declined.state.objects[declinedMove.newId]).toMatchObject({ zone: "battlefield", tapped: false });
         expect(declined.events).not.toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Optional Enter Tapped" }));
+    });
+
+    test("asks whether to apply an optional replacement after it is selected from a choice", () => {
+        const optionalTappedReplacement = replacementCard("optional-choice-enter-tapped", "Optional Enter Tapped", creaturesInAnyZone, {
+            kind: "replace",
+            when: { kind: "zoneChange", to: "battlefield" },
+            action: { kind: "enterWith", changes: { tapped: true } },
+            description: "It enters tapped.",
+            isOptional: true,
+        });
+        const counterReplacement = enterWithReplacement("choice-enter-with-counter", "Enter With Counter", { counters: { "+1/+1": 1 } });
+        const { state, creatureCard } = setupWithReplacements([optionalTappedReplacement, counterReplacement]);
+        const snapshot = snapshotObject(state, creatureCard);
+        if (!snapshot) throw new Error("Expected the entering card to have a snapshot");
+        const event = proposeZoneChange(state, creatureCard, "battlefield", { kind: "effect" }, snapshot);
+        if (!event) throw new Error("Expected the card to enter the battlefield");
+
+        const prompted = beginReplacement(state, [event], { kind: "spellResolved" });
+        if (!prompted.ok || prompted.state.pending?.kind !== "choose") throw new Error("Expected a replacement effect choice");
+        const optionalChoice = prompted.state.pending.options.find((choice) => choice.label.includes("Optional Enter Tapped"));
+        if (!optionalChoice) throw new Error("Expected the optional replacement to be offered");
+
+        const selected = applyReplacementDecision(prompted.state, [optionalChoice]);
+        if (!selected.ok) throw new Error(selected.error);
+        expect(selected.state.pending).toMatchObject({ kind: "yesNo", then: { kind: "optionalReplacementEffect" } });
+
+        const accepted = handleOptionalReplacementDecision(selected.state, true);
+        if (!accepted.ok) throw new Error(accepted.error);
+        const acceptedMove = accepted.events.find((gameEvent) => gameEvent.type === "cardMoved" && gameEvent.oldId === creatureCard);
+        expect(acceptedMove).toMatchObject({ type: "cardMoved", to: "battlefield" });
+        if (!acceptedMove || acceptedMove.type !== "cardMoved") throw new Error("Expected the creature to enter the battlefield");
+        expect(accepted.state.objects[acceptedMove.newId]).toMatchObject({ zone: "battlefield", tapped: true, counters: { "+1/+1": 1 } });
+        expect(accepted.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Optional Enter Tapped" }));
+        expect(accepted.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Enter With Counter" }));
+
+        const declined = handleOptionalReplacementDecision(selected.state, false);
+        if (!declined.ok) throw new Error(declined.error);
+        const declinedMove = declined.events.find((gameEvent) => gameEvent.type === "cardMoved" && gameEvent.oldId === creatureCard);
+        expect(declinedMove).toMatchObject({ type: "cardMoved", to: "battlefield" });
+        if (!declinedMove || declinedMove.type !== "cardMoved") throw new Error("Expected the creature to enter the battlefield");
+        expect(declined.state.objects[declinedMove.newId]).toMatchObject({ zone: "battlefield", tapped: false, counters: { "+1/+1": 1 } });
+        expect(declined.events).not.toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Optional Enter Tapped" }));
+        expect(declined.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Enter With Counter" }));
     });
 
     test("applies a replacement affecting creatures on the battlefield as a creature enters", () => {
@@ -387,5 +455,61 @@ describe("creature death replacement", () => {
         expect(result.state.players[alice]?.hand).toHaveLength(0);
         expect(result.events).toContainEqual({ type: "lifeChanged", player: bob, delta: 3 });
         expect(result.events).not.toContainEqual(expect.objectContaining({ type: "cardDrawn", player: alice }));
+    });
+
+    test("tracks three nested replacement batches while followups wait for a decision", () => {
+        const drawAgain: Effect[] = [{ kind: "draw", who: { kind: "player", who: "controller" }, count: 1 }];
+        const first = replaceDrawWithEffects("nested-draw-first", "First Draw Replacement", drawAgain);
+        const second = replaceDrawWithEffects("nested-draw-second", "Second Draw Replacement", drawAgain);
+        const third = replaceDrawWithEffects("nested-draw-third", "Third Draw Replacement", [
+            { kind: "askYesNo", who: { kind: "player", who: "controller" }, prompt: "Continue?", bindAs: "continue" },
+            {
+                kind: "if",
+                condition: { kind: "flag", name: "continue" },
+                then: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 5 }],
+            },
+        ]);
+        const { state } = setupWithReplacements([first, second, third]);
+
+        const firstChoice = performCardDraw(state, alice, { kind: "spellResolved" });
+        if (!firstChoice.ok || firstChoice.status !== "waiting" || firstChoice.state.pending?.kind !== "choose") throw new Error("Expected a choice among the first draw replacements");
+        const firstOption = firstChoice.state.pending.options.find((option) => option.label.includes(first.name));
+        if (!firstOption) throw new Error("Expected the first replacement to be offered");
+        const secondChoice = submitAnswer(firstChoice.state, {
+            player: alice,
+            decision: firstChoice.state.pending.id,
+            answer: { kind: "choose", selected: [firstOption.id] },
+        });
+        if (!secondChoice.ok || secondChoice.state.pending?.kind !== "choose") throw new Error("Expected a choice among the remaining draw replacements");
+        const secondOption = secondChoice.state.pending.options.find((option) => option.label.includes(second.name));
+        if (!secondOption) throw new Error("Expected the second replacement to be offered");
+        const waiting = submitAnswer(secondChoice.state, {
+            player: alice,
+            decision: secondChoice.state.pending.id,
+            answer: { kind: "choose", selected: [secondOption.id] },
+        });
+
+        if (!waiting.ok || !waiting.state.pending) throw new Error("Expected the nested replacement follow-up to wait for a decision");
+        expect(waiting.state.pending).toMatchObject({ kind: "yesNo", then: { kind: "resolveReplacementEffect", bindAs: "continue" } });
+
+        const nestedBatchIds = [];
+        let currentBatch = waiting.state.replacement;
+        while (currentBatch) {
+            nestedBatchIds.push(currentBatch.replacementBatchId);
+            expect(currentBatch.followUps).not.toHaveLength(0);
+            currentBatch = currentBatch.parent;
+        }
+        expect(nestedBatchIds).toHaveLength(3);
+        expect(new Set(nestedBatchIds).size).toBe(3);
+
+        const resumed = submitAnswer(waiting.state, {
+            player: alice,
+            decision: waiting.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+
+        if (!resumed.ok) throw new Error(resumed.error);
+        expect(resumed.state.players[alice]?.life).toBe(25);
+        expect(resumed.state.replacement).toBeNull();
     });
 });

@@ -124,6 +124,36 @@ function game(lordFirst: boolean): GameState {
 }
 
 describe("state-based action LKI", () => {
+    test("stops after an SBA win before checking replacements for a dying creature", () => {
+        const initial = createGame(
+            [zeroToughnessCreature, optionalExileReplacement],
+            [
+                { id: alice, deck: [zeroToughnessCreature.id, optionalExileReplacement.id] },
+                { id: bob, deck: [] },
+            ],
+        );
+        const creatureOnBattlefield = moveObject(initial, initial.players[alice]!.library[0]!, "battlefield")!;
+        const replacementOnBattlefield = moveObject(creatureOnBattlefield.state, creatureOnBattlefield.state.players[alice]!.library[0]!, "battlefield")!;
+        const state: GameState = {
+            ...replacementOnBattlefield.state,
+            players: {
+                ...replacementOnBattlefield.state.players,
+                [alice]: { ...replacementOnBattlefield.state.players[alice]!, life: 0 },
+            },
+        };
+
+        const result = performStateBasedActions({ ...state, pending: null });
+
+        if (!result.ok) throw new Error(result.error);
+        expect(result.state.winner).toBe(bob);
+        expect(result.events).toContainEqual({ type: "lostTheGame", player: alice, cause: "having 0 or less life" });
+        expect(result.events).toContainEqual({ type: "wonTheGame", player: bob });
+        expect(result.state.pending).toBeNull();
+        expect(result.state.replacement).toBeNull();
+        expect(result.state.battlefield).toContain(creatureOnBattlefield.newId);
+        expect(result.events).not.toContainEqual(expect.objectContaining({ type: "cardMoved", oldId: creatureOnBattlefield.newId }));
+    });
+
     test.each([true, false])("preserves lord buffs for both deaths when lordFirst=%s", (lordFirst) => {
         const initial = game(lordFirst);
         const oldIds = [...initial.battlefield];

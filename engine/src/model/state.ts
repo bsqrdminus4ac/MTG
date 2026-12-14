@@ -72,6 +72,7 @@ export interface ObjectSnapshot {
     readonly tapped: boolean;
     readonly damage: number;
     readonly counters: Readonly<Record<string, number>>;
+    readonly timestamp: Timestamp;
 }
 
 export interface AbilityOnStack extends StackEntryBase {

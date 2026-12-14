@@ -990,7 +990,7 @@ describe("castability and activatability options", () => {
         });
         expect(activated).toMatchObject({ ok: true });
         if (!activated.ok) throw new Error(activated.error);
-        expect(activated.state.pending).toMatchObject({ kind: "yesNo", then: { kind: "chooseReplacementEffect" } });
+        expect(activated.state.pending).toMatchObject({ kind: "yesNo", then: { kind: "optionalReplacementEffect" } });
 
         expect(offersCast(atPrecombatMain(spell.state), spell.newId)).toBe(true);
     });

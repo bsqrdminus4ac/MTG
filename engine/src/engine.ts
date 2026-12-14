@@ -14,7 +14,7 @@ import {
 } from "./flow/combat";
 import { applyManaCostChoiceDecision, cancelManaAbility, handleManaAbilityDecision } from "./flow/manaAbilities";
 import { passPriority, playLand } from "./flow/priority";
-import { applyReplacementDecision, handleReplacementResolutionDecision } from "./flow/replacement";
+import { applyReplacementDecision, handleOptionalReplacementDecision, handleReplacementResolutionDecision } from "./flow/replacement";
 import { handleResolutionDecision } from "./flow/resolution";
 import { applyTriggerOrderingDecision, applyTriggerTargetingDecision } from "./flow/triggers";
 import { finishDiscard } from "./flow/turn";
@@ -159,9 +159,11 @@ function resume(state: GameState, then: Continuation, player: PlayerId, answer: 
             if (answer.kind !== "cancel") return fail("Expected a cancel answer");
             return cancelManaAbility(state);
         case "chooseReplacementEffect":
-            if (answer.kind === "choose") return applyReplacementDecision(state, {kind: "choice", chosen: answer.chosen});
-            if (answer.kind === "yesNo") return applyReplacementDecision(state,{kind: "optional", chosen: answer.value});
-            return fail("Expected a choice or yesNo answer");
+            if (answer.kind !== "choose") return fail("expected a selection");
+            return applyReplacementDecision(state, answer.chosen);
+        case "optionalReplacementEffect":
+            if (answer.kind !== "yesNo") return fail("expected a yes/no decision");
+            return handleOptionalReplacementDecision(state, answer.value);
         case "resolveReplacementEffect":
             return handleReplacementResolutionDecision(state, then.bindAs, answer);
         default:

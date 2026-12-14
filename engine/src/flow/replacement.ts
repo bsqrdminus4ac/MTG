@@ -15,13 +15,13 @@ import { executeFinalProposedEvent } from "../rules/effects";
 import { openDecision } from "../rules/pending";
 import { choosingPlayer } from "../rules/replacement";
 import { proposeZoneChange, proposeZoneChangeForDraw } from "../rules/zoneChange";
+import { finishCastCommit } from "./casting";
 import { continueCostPayment } from "./costs";
 import { runFrames } from "./effects";
 import { runManaAbilityResolution } from "./manaAbilities";
 import { givePriorityToActivePlayer, grantPriority, resumeStabilization } from "./priority";
 import { runResolution } from "./resolution";
 import { advanceStep } from "./turn";
-import { finishCastCommit } from "./casting";
 
 export function performZoneChange(
     state: GameState,
@@ -86,7 +86,8 @@ export function continueReplacement(state: GameState): ReplacementResult {
     if (!nextEvent) return fail("Invalid event to replace");
     const result = processProposedEvent(state, nextEvent);
     if (!result.ok) return result;
-    let nextState: GameState = { ...state, replacement: { ...replacement, pending } };
+    const nextReplacement = { ...replacement, pending };
+    let nextState: GameState = { ...state, replacement: nextReplacement };
     if (result.kind !== "needsChoice" && result.kind !== "optional") return applyReplacementResult(nextState, nextState.replacement!, nextEvent, result);
 
     if (result.kind === "needsChoice") {
@@ -100,41 +101,62 @@ export function continueReplacement(state: GameState): ReplacementResult {
                 then: { kind: "chooseReplacementEffect" },
             }),
         );
+        return ask(nextState, []);
     } else {
-        nextState = { ...nextState, replacement: { ...nextState.replacement!, currentChoices: [result.replacement], currentChoiceEvent: nextEvent } };
-        nextState = openDecision(nextState, (id) =>
-            yesNo({
-                id,
-                player: result.player,
-                prompt: `Apply the following replacement effect to this ${nextEvent.kind} event?\n(${result.replacement.modification.description})`,
-                then: { kind: "chooseReplacementEffect" },
-            }),
-        );
+        return askForOptionalReplacement(nextState, nextReplacement, result.player, nextEvent, result.replacement);
     }
+}
+
+function askForOptionalReplacement(state: GameState, replacement: ReplacementInProgress, player: PlayerId, event: ProposedEvent, data: ReplacementData): ReplacementResult {
+    let nextState: GameState = { ...state, replacement: { ...replacement, currentChoices: [data], currentChoiceEvent: event } };
+    nextState = openDecision(nextState, (id) =>
+        yesNo({
+            id,
+            player: player,
+            prompt: `Apply the following replacement effect to this ${event.kind} event?\n(${data.modification.description})`,
+            then: { kind: "optionalReplacementEffect" },
+        }),
+    );
     return ask(nextState, []);
 }
 
-export function applyReplacementDecision(state: GameState, answer: { kind: "choice"; chosen: readonly Choice[] } | { kind: "optional"; chosen: boolean }): ApplyResult {
+export function applyReplacementDecision(state: GameState, chosen: readonly Choice[]): ApplyResult {
     if (!state.replacement) return fail("Replacement is not currently in progress");
     if (!state.replacement.currentChoiceEvent || !state.replacement.currentChoices || state.replacement.currentChoices.length === 0) return fail("A replacement decision is not currently in progress");
-    let makeReplacement = true;
-    let replacementToApply: ReplacementData | undefined;
-    if (answer.kind === "choice") {
-        const selectedId = answer.chosen[0]?.id;
-        if (!selectedId) return fail("Invalid replacement effect chosen");
-        replacementToApply = state.replacement.currentChoices.find((mod) => mod.key === selectedId);
-    } else {
-        makeReplacement = answer.chosen;
-        replacementToApply = state.replacement.currentChoices[0];
-    }
 
+    const selectedId = chosen[0]?.id;
+    if (!selectedId) return fail("Invalid replacement effect chosen");
+    const replacementToApply = state.replacement.currentChoices.find((mod) => mod.key === selectedId);
+    if (!replacementToApply) return fail("Invalid replacement effect chosen");
+
+    const currentEvent = state.replacement.currentChoiceEvent;
+    let clearedReplacement = { ...state.replacement };
+    delete clearedReplacement.currentChoices;
+    delete clearedReplacement.currentChoiceEvent;
+    let currentState = { ...state, pending: null, replacement: clearedReplacement };
+
+    if (replacementToApply.modification.isOptional) {
+        const player = choosingPlayer(currentState, currentEvent);
+        if (!player) return fail("Unable to determine player to choose replacement effect");
+        return askForOptionalReplacement(currentState, clearedReplacement, player, currentEvent, replacementToApply);
+    } else {
+        const result = applyReplacementToEvent(currentState, currentEvent, replacementToApply);
+        const replacementContinuationResult = applyReplacementResult(currentState, clearedReplacement, currentEvent, result);
+        return finishReplacement(replacementContinuationResult);
+    }
+}
+
+export function handleOptionalReplacementDecision(state: GameState, answer: boolean): ApplyResult {
+    if (!state.replacement) return fail("Replacement is not currently in progress");
+    if (!state.replacement.currentChoiceEvent || !state.replacement.currentChoices || state.replacement.currentChoices.length === 0) return fail("A replacement decision is not currently in progress");
+    let replacementToApply = state.replacement.currentChoices[0];
     if (!replacementToApply) return fail("Invalid replacement effect chosen");
     const currentEvent = state.replacement.currentChoiceEvent;
     let clearedReplacement = { ...state.replacement };
     delete clearedReplacement.currentChoices;
     delete clearedReplacement.currentChoiceEvent;
     let currentState = { ...state, pending: null, replacement: clearedReplacement };
-    if (makeReplacement) {
+    if (answer) {
         const result = applyReplacementToEvent(currentState, currentEvent, replacementToApply);
         const replacementContinuationResult = applyReplacementResult(currentState, clearedReplacement, currentEvent, result);
         return finishReplacement(replacementContinuationResult);
@@ -234,7 +256,10 @@ function applyReplacementResult(state: GameState, replacement: ReplacementInProg
                 bufferedEvents: [...replacement.bufferedEvents, result.systemEvent],
             };
             if (result.then.length > 0) {
-                const sourceSnapshot = snapshotObject(state, result.replacement.source)!;
+                const sourceSnapshot = result.replacement.sourceSnapshot ?? snapshotObject(state, result.replacement.source);
+                if (!sourceSnapshot) {
+                    return fail("Unable to acquire a snapshot for the replacement effect source");
+                }
                 const ctx: EffectContext = {
                     source: result.replacement.source,
                     controller: result.replacement.controller,

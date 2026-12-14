@@ -16,7 +16,7 @@ import { buildCostDecision, validateCostChoices } from "./costChoices";
 import { calculateFinalCost, startCostPayment } from "./costs";
 import { runFrames, type StepResult } from "./effects";
 import { grantPriority } from "./priority";
-import { applyReplacementDecision, handleReplacementResolutionDecision } from "./replacement";
+import { applyReplacementDecision, handleOptionalReplacementDecision, handleReplacementResolutionDecision } from "./replacement";
 
 export function getAllManaSources(state: GameState, player: PlayerId, reserved: ReadonlySet<ObjectId> = new Set()): ActivatableAbilityInfo[] {
     return getAllActivatableAbilities(state, player).filter(({ ability, source }) => !reserved.has(source) && ability.isManaAbility && ability.effects.some((effect) => effect.kind === "addMana"));
@@ -102,19 +102,20 @@ function canFinishManaAbility(
         }
     } else if (decision.then.kind === "chooseReplacementEffect") {
         for (const answer of answersFor(decision)) {
-            if (answer.kind === "choose") {
-                if (canFinishManaAbility(applyReplacementDecision(result.state, { kind: "choice", chosen: answer.chosen }) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
-                    return true;
-                }
-            } else if (answer.kind === "yesNo") {
-                if (canFinishManaAbility(applyReplacementDecision(result.state, { kind: "optional", chosen: answer.value }) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
-                    return true;
-                }
+            if (answer.kind !== "choose") continue;
+            if (canFinishManaAbility(applyReplacementDecision(result.state, answer.chosen) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
+                return true;
+            }
+        }
+    } else if (decision.then.kind === "optionalReplacementEffect") {
+        for (const answer of answersFor(decision)) {
+            if (answer.kind !== "yesNo") continue;
+            if (canFinishManaAbility(handleOptionalReplacementDecision(result.state, answer.value) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
+                return true;
             }
         }
     } else if (decision.then.kind === "resolveReplacementEffect") {
         for (const answer of answersFor(decision)) {
-            if (answer.kind !== "choose") continue;
             if (canFinishManaAbility(handleReplacementResolutionDecision(result.state, decision.then.bindAs, answer) as FlowResult, player, cost, searchedStates, reserved, inProgress)) {
                 return true;
             }
@@ -295,7 +296,7 @@ export function runManaAbilityResolution(state: GameState, events?: readonly Gam
 
     const result = runFrames(currentState, ctx, resolving.frames, resolving.bindings);
     if (!result.ok) return result;
-    resolving = { ...resolving, events: [...(events ?? []), ...resolving.events, ...result.events] };
+    resolving = { ...resolving, events: [...resolving.events, ...(events ?? []), ...result.events] };
     if (result.waiting) {
         return ask({ ...result.state, resolvingMana: { ...resolving, frames: result.frames, bindings: result.bindings ?? resolving.bindings } });
     } else {

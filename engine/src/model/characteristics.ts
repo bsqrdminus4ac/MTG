@@ -63,5 +63,6 @@ export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot |
         tapped: obj.tapped,
         damage: obj.damage,
         counters: obj.counters,
+        timestamp: obj.timestamp,
     };
 }

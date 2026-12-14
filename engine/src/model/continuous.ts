@@ -5,6 +5,7 @@ import type { EffectId, ObjectId, PlayerId, RulesModKey, Timestamp } from "./ids
 import type { Color, ManaCost } from "./mana";
 import type { ObjectPredicate, PlayerPredicate } from "./predicates";
 import type { ReplacementModification } from "./replacement";
+import type { ObjectSnapshot } from "./state";
 import type { CardType, Keyword, Zone } from "./vocabulary";
 
 export type Layer =
@@ -123,7 +124,7 @@ export interface ContinuousEffect {
     readonly sourceName: string;
 }
 
-export type RulesModData = {
+export type RulesModData = Readonly<{
     key: RulesModKey;
     source: ObjectId;
     sourceName: string;
@@ -133,8 +134,9 @@ export type RulesModData = {
     modIndex: number;
     timestamp: Timestamp;
     fromKeyword?: Keyword;
-};
+}>;
 
 export type ReplacementData = Omit<RulesModData, "modification"> & {
-    modification: ReplacementModification;
+    readonly modification: ReplacementModification;
+    readonly sourceSnapshot: ObjectSnapshot;
 };

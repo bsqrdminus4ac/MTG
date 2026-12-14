@@ -1,6 +1,6 @@
 import { isTrue } from "../core/result";
 import { assertNever } from "../core/util";
-import { getAllAbilities, getCardName } from "../model/characteristics";
+import { getAllAbilities } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import { evalProposedEventPredicate } from "../model/evalPredicates";
 import type { ProposedEvent } from "../model/events";
@@ -31,17 +31,18 @@ export function replacementsAffectingEvent(state: GameState, event: ProposedEven
             if (ability.ability.effect.affects.kind !== "self") continue;
             for (const [i, modification] of ability.ability.effect.modifications.entries()) {
                 if (modification.kind === "replace") {
-                    const obj = state.objects[objId];
-                    if (!obj) continue;
+                    const snapshot = replacementSubjectSnapshot(state, event);
+                    if (!snapshot) continue;
                     allSelf.push({
                         key: rulesModRefKey(objId, ability.ref, i),
                         source: objId,
-                        sourceName: getCardName(state, objId),
-                        controller: obj.controller,
+                        sourceName: snapshot.chars.name,
+                        controller: snapshot.controller,
                         affects: ability.ability.effect.affects,
                         modification,
                         modIndex: i,
-                        timestamp: obj.timestamp,
+                        timestamp: snapshot.timestamp,
+                        sourceSnapshot: snapshot,
                     });
                 }
             }

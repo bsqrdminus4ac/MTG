@@ -8,8 +8,7 @@ export function performStateBasedActions(state: GameState): FlowResult<{ changes
     const moves = collectStateBasedMoves(state); // judged before anything changes
     const direct = applyDirectStateBasedActions(state);
     if (!direct.ok) return direct;
-
-    const changesMade = moves.length > 0 || direct.changesMade === true;
+    const changesMade = direct.changesMade === true || (!direct.state.winner && moves.length > 0);
     if (moves.length === 0 || direct.state.winner) return done(direct.state, direct.events, { changesMade });
 
     const moved = beginReplacement(direct.state, moves, { kind: "stateBasedActions" }, direct.events);

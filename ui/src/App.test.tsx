@@ -494,6 +494,7 @@ describe("stack panel", () => {
                         damage: forestObject.damage,
                         zone: forestObject.zone,
                         tapped: forestObject.tapped,
+                        timestamp: forestObject.timestamp,
                     },
                     bindings: {},
                 },

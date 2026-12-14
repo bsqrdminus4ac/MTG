@@ -109,6 +109,7 @@ export type Continuation = Readonly<
     | { kind: "selectManaCostChoices"; bindAs?: string }
     | { kind: "cancelManaAbility" }
     | { kind: "chooseReplacementEffect" }
+    | { kind: "optionalReplacementEffect" }
     | { kind: "resolveReplacementEffect"; bindAs: string }
 >;
 
