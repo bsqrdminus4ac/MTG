@@ -105,7 +105,7 @@ export type ZoneChangeCause =
     | { kind: "sacrifice"; source: string }
     | { kind: "discard"; source: string }
     | { kind: "draw" }
-    | { kind: "stateBasedAction"; check: "zeroToughness" | "lethalDamage" | "zeroLoyalty" }
+    | { kind: "stateBasedAction"; check: "zeroToughness" | "lethalDamage" | "zeroLoyalty" | "deathtouch" }
     | { kind: "effect" };               // generic put/exile/return by an effect, for later
 
 export type ProposedEvent = { appliedReplacements?: RulesModKey[] } & (

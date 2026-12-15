@@ -22,6 +22,7 @@ export interface GameObject {
     readonly counters: Readonly<Record<string, number>>;
     readonly turnEnteredZone?: number;
     readonly combatInfo?: CombatInfo;
+    readonly tookDeathtouchDamageThisTurn?: boolean;
 }
 
 export interface PlayerState {
@@ -73,6 +74,7 @@ export interface ObjectSnapshot {
     readonly damage: number;
     readonly counters: Readonly<Record<string, number>>;
     readonly timestamp: Timestamp;
+    readonly tookDeathtouchDamageThisTurn?: boolean;
 }
 
 export interface AbilityOnStack extends StackEntryBase {
@@ -120,6 +122,7 @@ export interface CombatInfo {
     id: ObjectId;
     attackableTargets?: AttackableTarget[] | undefined;
     attackTarget?: AttackableTarget;
+    blockingPlayer?: PlayerId | undefined;
     blockedBy?: readonly ObjectId[];
     blockOrder?: readonly number[];
 }

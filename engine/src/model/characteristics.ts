@@ -1,3 +1,4 @@
+import { omitUndefined } from "../core/util";
 import type { Ability, AbilityRef } from "./abilities";
 import type { Characteristics } from "./cardDefinition";
 import type { ObjectId } from "./ids";
@@ -38,8 +39,8 @@ export function getCardName(state: GameState, id: ObjectId, withId?: boolean): s
     return chars.name + (withId ? ` (#${id})` : "");
 }
 
-export function hasKeyword(state: GameState, obj: ObjectId, keyword: Keyword): boolean {
-    const chars = getCharacteristics(state, obj);
+export function hasKeyword(state: GameState, obj: ObjectId, keyword: Keyword, chars?: Characteristics | null): boolean {
+    chars = chars ?? getCharacteristics(state, obj);
     if (!chars) return false;
     return chars.abilities.some((a) => a.kind === "keyword" && a.keyword === keyword);
 }
@@ -54,7 +55,7 @@ export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot |
     const obj = state.objects[id];
     const chars = getCharacteristics(state, id);
     if (!obj || !chars) return undefined;
-    return {
+    const snap = {
         id,
         chars,
         controller: obj.controller,
@@ -65,4 +66,5 @@ export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot |
         counters: obj.counters,
         timestamp: obj.timestamp,
     };
+    return { ...snap, ...omitUndefined({ tookDeathtouchDamageThisTurn: obj.tookDeathtouchDamageThisTurn }) };
 }

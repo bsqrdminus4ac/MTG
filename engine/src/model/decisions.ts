@@ -122,7 +122,8 @@ export type ReplacementContinuation =
     | { kind: "drawForTurn" }
     | { kind: "discardToHandSize" }
     | { kind: "payCosts" }
-    | { kind: "replacementFollowUp" };
+    | { kind: "replacementFollowUp" }
+    | { kind: "combatDamage" };
 
 interface DecisionBase {
     readonly id: DecisionId;

@@ -1,9 +1,9 @@
 import { type ApplyResult, fail, ok } from "../core/result";
 import { withEntry } from "../core/util";
-import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
+import { getCardName, getCharacteristics, hasKeyword, snapshotObject } from "../model/characteristics";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { type ManaType, addMana } from "../model/mana";
-import type { GameState, ObjectSnapshot } from "../model/state";
+import type { GameObject, GameState, ObjectSnapshot } from "../model/state";
 
 export function tapPermanent(state: GameState, objId: ObjectId): ApplyResult {
     const obj = state.objects[objId];
@@ -59,7 +59,9 @@ export function damageCreature(state: GameState, target: ObjectId, source: Objec
     const obj = state.objects[target];
     if (!obj) return ok(state, []);
     if (amount === 0) return ok(state, []);
-    const next = { ...state, objects: withEntry(state.objects, target, { ...obj, damage: obj.damage + amount }) };
+    let damagedObject: GameObject = { ...obj, damage: obj.damage + amount };
+    if (hasKeyword(state, source.id, "deathtouch", source.chars)) damagedObject = { ...damagedObject, tookDeathtouchDamageThisTurn: true };
+    const next = { ...state, objects: withEntry(state.objects, target, damagedObject) };
     const targetLki = snapshotObject(next, target);
     if (!targetLki) return fail("Unable to locate characteristics of target");
     return ok(next, [{ type: "damageDealt", source: source.id, sourceLki: source, amount, target: { kind: "object", id: target }, targetLki, isCombatDamage }]);

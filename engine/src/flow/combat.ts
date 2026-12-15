@@ -2,13 +2,14 @@ import { applySequentially, fail, ok, type ApplyResult } from "../core/result";
 import { withEntry } from "../core/util";
 import { getCardName, hasCardType, hasKeyword, snapshotObject } from "../model/characteristics";
 import { chooseMany, chooseOne, nullChoice, objectChoice, orderingDecision, playerChoice, type Choice } from "../model/decisions";
-import type { GameEvent } from "../model/events";
+import type { GameEvent, ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import type { AttackableTarget, CombatInfo, CombatInProgress, GameState, ObjectSnapshot } from "../model/state";
 import { openDecision } from "../rules/pending";
-import { damageObject, damagePlayer, tapPermanent } from "../rules/primitives";
+import { tapPermanent } from "../rules/primitives";
 import { cantAttackDueToRestriction, cantBeBlockedByDueToRestriction, cantBlockDueToRestriction } from "../rules/rulesModifications";
 import { givePriorityToActivePlayer } from "./priority";
+import { beginReplacement } from "./replacement";
 
 export const isAttacking = (state: GameState, object: ObjectId): boolean => state.combat !== null && state.combat.attackers[object]?.attackTarget !== undefined;
 export const isBlocking = (state: GameState, object: ObjectId): boolean => {
@@ -134,7 +135,14 @@ export function applyAttackTargetDecision(state: GameState, selection: readonly 
     } else if (selection[0].value.kind === "player") {
         target = { kind: "player", id: selection[0].value.id };
     } else return fail("Invalid type of target to attack");
-    attackers[state.combat.currentTargetDecision] = { ...attackers[state.combat.currentTargetDecision], attackTarget: target, attackableTargets: undefined, id: state.combat.currentTargetDecision };
+    const blockingPlayer = target.kind === "player" ? target.id : state.objects[target.id]?.controller;
+    attackers[state.combat.currentTargetDecision] = {
+        ...attackers[state.combat.currentTargetDecision],
+        attackTarget: target,
+        attackableTargets: undefined,
+        id: state.combat.currentTargetDecision,
+        blockingPlayer,
+    };
     return chooseAttackTargets({ ...state, combat: { ...state.combat, attackers, currentTargetDecision: undefined } });
 }
 
@@ -421,13 +429,11 @@ export function processCombatDamage(state: GameState, isFirstStrikeStep?: boolea
     if (!state.combat.attackers || Object.keys(state.combat.attackers).length === 0) return fail("No attackers have been declared");
 
     const snapshots = new Map<ObjectId, ObjectSnapshot>();
+    const combatEvents = Object.values(state.combat.attackers).flatMap((attacker) => buildCombatDamageEvents(state, attacker, snapshots, isFirstStrikeStep));
+    const combatResult = beginReplacement({ ...state, combat: null }, combatEvents, { kind: "combatDamage" });
 
-    const combatDoneState = applySequentially(
-        state,
-        Object.values(state.combat.attackers).map((a) => (currentState: GameState) => dealCombatDamage(currentState, a, snapshots, isFirstStrikeStep)),
-    );
-    if (!combatDoneState.ok) return combatDoneState;
-    return givePriorityToActivePlayer({ ...combatDoneState.state, combat: null }, combatDoneState.events);
+    if (!combatResult.ok || combatResult.status === "waiting") return combatResult;
+    else return givePriorityToActivePlayer(combatResult.state, combatResult.events);
 }
 
 const snap = (state: GameState, snapshots: Map<ObjectId, ObjectSnapshot>, id: ObjectId) => {
@@ -439,87 +445,59 @@ const snap = (state: GameState, snapshots: Map<ObjectId, ObjectSnapshot>, id: Ob
     return s;
 };
 
-function dealCombatDamage(state: GameState, combatInfo: CombatInfo, snapshots: Map<ObjectId, ObjectSnapshot>, isFirstStrikeStep?: boolean): ApplyResult {
-    if (!combatInfo.attackTarget || !isStillLegalTarget(state, combatInfo.id, combatInfo.attackTarget)) return ok(state, []);
+function buildCombatDamageEvents(state: GameState, combatInfo: CombatInfo, snapshots: Map<ObjectId, ObjectSnapshot>, isFirstStrikeStep?: boolean): readonly ProposedEvent[] {
     const obj = state.objects[combatInfo.id];
-    if (!obj) return ok(state, []);
-    if (obj.zone !== "battlefield") return ok(state, []);
-    if (obj.controller !== state.turn.activePlayer) return ok(state, []);
+    if (!obj || obj.zone !== "battlefield" || obj.controller !== state.turn.activePlayer) return [];
     const attackerSnapshot = snap(state, snapshots, combatInfo.id);
-    if (!attackerSnapshot) return ok(state, []);
-    if (!attackerSnapshot.chars.power || attackerSnapshot.chars.power <= 0) return ok(state, []);
+    if (!attackerSnapshot || !attackerSnapshot.chars.power || attackerSnapshot.chars.power <= 0) return [];
 
-    let damageLeft = attackerSnapshot.chars.power;
-    let currentState = { ...state };
-    let events: GameEvent[] = [];
-    const hasTrample = hasKeyword(currentState, combatInfo.id, "trample");
-    if (combatInfo.blockedBy) {
-        if (combatInfo.blockedBy.length === 1) {
-            const blocker = combatInfo.blockedBy[0];
-            const blockerSnapshot = blocker ? snap(currentState, snapshots, blocker) : undefined;
-            let [result, newDamageLeft] = dealSingleCombatDamage(currentState, attackerSnapshot, blockerSnapshot, combatInfo.attackTarget, damageLeft, hasTrample, true);
-            if (!result.ok) return result;
-            currentState = result.state;
-            events.push(...result.events);
-            damageLeft = newDamageLeft;
-        } else {
-            if (combatInfo.blockedBy.length !== combatInfo.blockOrder?.length) return fail("Unable to determine order to deal combat damage in");
-            for (let orderIndex = 0; orderIndex < combatInfo.blockOrder.length; orderIndex++) {
-                const i = combatInfo.blockOrder[orderIndex]!;
-                const blocker = combatInfo.blockedBy[i];
-                const blockerSnapshot = blocker ? snap(currentState, snapshots, blocker) : undefined;
-                let [result, newDamageLeft] = dealSingleCombatDamage(
-                    currentState,
-                    attackerSnapshot,
-                    blockerSnapshot,
-                    combatInfo.attackTarget,
-                    damageLeft,
-                    hasTrample,
-                    orderIndex === combatInfo.blockOrder.length - 1,
-                );
-                if (!result.ok) return result;
-                currentState = result.state;
-                events.push(...result.events);
-                damageLeft = newDamageLeft;
+    const combatEvents: ProposedEvent[] = [];
+
+    const blockingPlayer = combatInfo.blockingPlayer;
+    let attackerDamageLeft = attackerSnapshot.chars.power;
+    const hasTrample = hasKeyword(state, combatInfo.id, "trample", attackerSnapshot.chars);
+
+    if (combatInfo.blockedBy && blockingPlayer) {
+        const blockOrder = combatInfo.blockOrder ?? [0];
+        for (let orderIndex = 0; orderIndex < blockOrder.length; orderIndex++) {
+            const i = blockOrder[orderIndex]!;
+            const blocker = combatInfo.blockedBy[i];
+            const blockerSnapshot = blocker ? snap(state, snapshots, blocker) : undefined;
+            if (!blocker || !blockerSnapshot) continue;
+
+            const isLastBlocker = orderIndex === blockOrder.length - 1;
+
+            if (isStillValidBlocker(state, blocker, blockingPlayer)) {
+                const blockerToughness = blockerSnapshot.chars.toughness ?? 0;
+                const damageToDeal = !hasTrample && isLastBlocker ? attackerDamageLeft : blockerToughness;
+                const damageBlockerDeals = blockerSnapshot.chars.power ?? 0;
+
+                if (damageToDeal > 0) combatEvents.push({ kind: "damageObject", source: attackerSnapshot, target: blockerSnapshot, amount: damageToDeal, isCombatDamage: true });
+                if (damageBlockerDeals > 0) combatEvents.push({ kind: "damageObject", source: blockerSnapshot, target: attackerSnapshot, amount: damageBlockerDeals, isCombatDamage: true });
+
+                attackerDamageLeft = attackerDamageLeft - damageToDeal;
             }
         }
-        if (!hasTrample) {
-            return ok(currentState, events);
+    }
+    if (combatInfo.attackTarget && isStillLegalTarget(state, combatInfo.id, combatInfo.attackTarget) && attackerDamageLeft > 0 && (hasTrample || !combatInfo.blockedBy)) {
+        if (combatInfo.attackTarget.kind === "object") {
+            const targetSnapshot = snap(state, snapshots, combatInfo.attackTarget.id);
+            if (targetSnapshot) {
+                combatEvents.push({ kind: "damageObject", source: attackerSnapshot, target: targetSnapshot, amount: attackerDamageLeft, isCombatDamage: true });
+            }
+        } else {
+            combatEvents.push({ kind: "damagePlayer", source: attackerSnapshot, target: combatInfo.attackTarget.id, amount: attackerDamageLeft, isCombatDamage: true });
         }
     }
-
-    const result =
-        combatInfo.attackTarget.kind === "object"
-            ? damageObject(currentState, combatInfo.attackTarget.id, attackerSnapshot, damageLeft, true)
-            : damagePlayer(currentState, combatInfo.attackTarget.id, attackerSnapshot, damageLeft, true);
-    return result.ok ? ok(result.state, [...events, ...result.events]) : result;
+    return combatEvents;
 }
 
-function dealSingleCombatDamage(
-    state: GameState,
-    attacker: ObjectSnapshot,
-    blocker: ObjectSnapshot | undefined,
-    attackTarget: AttackableTarget,
-    attackerDamageLeft: number,
-    hasTrample: boolean,
-    isLastBlocker: boolean,
-): [result: ApplyResult, damageLeft: number] {
-    if (blocker && isStillValidBlocker(state, blocker.id, attackTarget)) {
-        const blockerToughness = blocker.chars.toughness ?? 0;
-        const damageToDeal = !hasTrample && isLastBlocker ? attackerDamageLeft : blockerToughness;
-        const damageBlockerDeals = blocker.chars.power ?? 0;
-        const result = applySequentially(state, [(s) => damageObject(s, blocker.id, attacker, damageToDeal, true), (s) => damageObject(s, attacker.id, blocker, damageBlockerDeals, true)]);
-        return [result, attackerDamageLeft - damageToDeal];
-    }
-    return [ok(state, []), attackerDamageLeft];
-}
-
-function isStillValidBlocker(state: GameState, blocker: ObjectId, attackTarget: AttackableTarget): boolean {
+function isStillValidBlocker(state: GameState, blocker: ObjectId, blockingPlayer: PlayerId): boolean {
     const obj = state.objects[blocker];
     if (!obj) return false;
     if (obj.zone !== "battlefield") return false;
     if (!hasCardType(state, blocker, "Creature")) return false;
-    if (obj.controller !== (attackTarget.kind === "object" ? state.objects[attackTarget.id]?.controller : attackTarget.id)) return false;
+    if (obj.controller !== blockingPlayer) return false;
     return true;
 }
 

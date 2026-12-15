@@ -21,7 +21,12 @@ export function collectStateBasedMoves(state: GameState): ProposedEvent[] {
 }
 
 function checkBattlefieldMoves(snapshot: ObjectSnapshot): MoveChecks | null {
-    const battlefieldMoveChecks: Record<MoveChecks, (snapshot: ObjectSnapshot) => boolean> = { zeroToughness: checkFor0Toughness, lethalDamage: checkForLethalDamage, zeroLoyalty: checkFor0Loyalty };
+    const battlefieldMoveChecks: Record<MoveChecks, (snapshot: ObjectSnapshot) => boolean> = {
+        zeroToughness: checkFor0Toughness,
+        lethalDamage: checkForLethalDamage,
+        zeroLoyalty: checkFor0Loyalty,
+        deathtouch: checkDeathtouchDamage,
+    };
     for (const [checkName, check] of Object.entries(battlefieldMoveChecks)) {
         if (check(snapshot)) return checkName as MoveChecks;
     }
@@ -29,7 +34,7 @@ function checkBattlefieldMoves(snapshot: ObjectSnapshot): MoveChecks | null {
 }
 
 export function applyDirectStateBasedActions(state: GameState): ApplyResult {
-    const directChecks = [checkFor0Life, checkDrawFromEmptyLibrary, checkPoison, clearTokens, combinePlusMinusCounters, checkForWinner];
+    const directChecks = [checkFor0Life, checkDrawFromEmptyLibrary, checkPoison, clearTokens, clearDeathtouchFlag, combinePlusMinusCounters, checkForWinner];
     return applySequentially(state, directChecks);
 }
 
@@ -114,7 +119,23 @@ function checkForLethalDamage(snapshot: ObjectSnapshot): boolean {
     );
 }
 
-//TODO: Deathtouch
+function checkDeathtouchDamage(snapshot: ObjectSnapshot): boolean {
+    return !!snapshot.tookDeathtouchDamageThisTurn && !snapshot.chars.abilities.some((a) => a.kind === "keyword" && a.keyword === "indestructible");
+}
+
+function clearDeathtouchFlag(state: GameState) {
+    let updatedObjects = { ...state.objects };
+    for (const id of state.battlefield) {
+        const obj = state.objects[id];
+        if (!obj) return fail(`Unable to find obj ${id}`);
+        if (obj.tookDeathtouchDamageThisTurn) {
+            const updated = { ...obj };
+            delete updated["tookDeathtouchDamageThisTurn"];
+            updatedObjects = withEntry(updatedObjects, id, updated);
+        }
+    }
+    return ok({ ...state, objects: updatedObjects }, []);
+}
 
 function checkFor0Loyalty(snapshot: ObjectSnapshot): boolean {
     return snapshot.chars.types.includes("Planeswalker") && (snapshot.counters["loyalty"] ?? 0) <= 0;

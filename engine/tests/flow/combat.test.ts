@@ -6,7 +6,7 @@ import type { CardDefinition } from "../../src/model/cardDefinition";
 import { hasKeyword, snapshotObject } from "../../src/model/characteristics";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, nextID, playerId, type ObjectId, type StackId } from "../../src/model/ids";
-import type { GameState } from "../../src/model/state";
+import type { GameState, Target } from "../../src/model/state";
 import { createGame } from "../../src/setup";
 import { makeContinuousEffect, moveObjectForTest as moveObject } from "../helpers";
 
@@ -34,6 +34,12 @@ function mustMoveToBattlefield(state: GameState, id: ObjectId) {
 
 function damageSummary(events: readonly GameEvent[]) {
     return events.filter((event): event is Extract<GameEvent, { type: "damageDealt" }> => event.type === "damageDealt").map((event) => [event.target, event.amount, event.isCombatDamage] as const);
+}
+
+function expectDamageSummary(events: readonly GameEvent[], expected: (readonly [Target, number, boolean])[]) {
+    const actual = damageSummary(events);
+    expect(actual).toHaveLength(expected.length);
+    expect(actual).toEqual(expect.arrayContaining(expected));
 }
 
 function combatState(
@@ -75,7 +81,7 @@ function combatState(
                 [attackerOnBattlefield.newId]: {
                     id: attackerOnBattlefield.newId,
                     attackTarget: { kind: "player", id: bob },
-                    ...(blockers.length > 0 ? { blockedBy: blockers } : {}),
+                    ...(blockers.length > 0 ? { blockingPlayer: bob, blockedBy: blockers } : {}),
                 },
             },
         },
@@ -344,7 +350,7 @@ describe("combat damage", () => {
         expect(result.state.players[bob]?.graveyard).toContain(blockerMoved.newId);
         expect(result.state.objects[attacker]?.damage).toBe(2);
         expect(result.state.players[bob]?.life).toBe(20);
-        expect(damageSummary(result.events)).toEqual([
+        expectDamageSummary(result.events, [
             [{ kind: "object", id: blocker }, 3, true],
             [{ kind: "object", id: attacker }, 2, true],
         ]);
@@ -370,7 +376,7 @@ describe("combat damage", () => {
         expect(result.state.players[bob]?.graveyard).toContain(blockerMoved.newId);
         expect(result.state.objects[attacker]?.damage).toBe(2);
         expect(result.state.players[bob]?.life).toBe(17);
-        expect(damageSummary(result.events)).toEqual([
+        expectDamageSummary(result.events, [
             [{ kind: "object", id: blocker }, 2, true],
             [{ kind: "object", id: attacker }, 2, true],
             [{ kind: "player", id: bob }, 3, true],
@@ -417,10 +423,10 @@ describe("combat damage", () => {
         expect(ordered.state.players[bob]?.graveyard).toContain(firstBlockerMoved.newId);
         expect(ordered.state.players[bob]?.graveyard).toContain(secondBlockerMoved.newId);
         expect(ordered.state.objects[attacker]?.damage).toBe(2);
-        expect(damageSummary(ordered.events)).toEqual([
-            [{ kind: "object", id: blockers[1] }, 2, true],
+        expectDamageSummary(ordered.events, [
+            [{ kind: "object", id: blockers[1]! }, 2, true],
             [{ kind: "object", id: attacker }, 1, true],
-            [{ kind: "object", id: blockers[0] }, 3, true],
+            [{ kind: "object", id: blockers[0]! }, 3, true],
             [{ kind: "object", id: attacker }, 1, true],
         ]);
     });

@@ -201,6 +201,7 @@ function finishReplacement(result: ReplacementResult): ApplyResult {
         case "spellResolved":
         case "spellFizzle":
         case "drawForTurn":
+        case "combatDamage":
             return givePriorityToActivePlayer(result.state, result.events);
         case "stateBasedActions":
             return resumeStabilization(result.state, result.events);
