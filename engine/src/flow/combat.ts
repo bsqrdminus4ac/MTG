@@ -447,14 +447,14 @@ const snap = (state: GameState, snapshots: Map<ObjectId, ObjectSnapshot>, id: Ob
 
 function buildCombatDamageEvents(state: GameState, combatInfo: CombatInfo, snapshots: Map<ObjectId, ObjectSnapshot>, isFirstStrikeStep?: boolean): readonly ProposedEvent[] {
     const obj = state.objects[combatInfo.id];
-    if (!obj || obj.zone !== "battlefield" || obj.controller !== state.turn.activePlayer) return [];
+    if (!obj || obj.zone !== "battlefield" || obj.controller !== state.turn.activePlayer || !hasCardType(state, combatInfo.id, "Creature")) return [];
     const attackerSnapshot = snap(state, snapshots, combatInfo.id);
-    if (!attackerSnapshot || !attackerSnapshot.chars.power || attackerSnapshot.chars.power <= 0) return [];
+    if (!attackerSnapshot) return [];
 
     const combatEvents: ProposedEvent[] = [];
 
     const blockingPlayer = combatInfo.blockingPlayer;
-    let attackerDamageLeft = attackerSnapshot.chars.power;
+    let attackerDamageLeft = attackerSnapshot.chars.power ?? 0;
     const hasTrample = hasKeyword(state, combatInfo.id, "trample", attackerSnapshot.chars);
 
     if (combatInfo.blockedBy && blockingPlayer) {
@@ -469,7 +469,7 @@ function buildCombatDamageEvents(state: GameState, combatInfo: CombatInfo, snaps
 
             if (isStillValidBlocker(state, blocker, blockingPlayer)) {
                 const blockerToughness = blockerSnapshot.chars.toughness ?? 0;
-                const damageToDeal = !hasTrample && isLastBlocker ? attackerDamageLeft : blockerToughness;
+                const damageToDeal = !hasTrample && isLastBlocker ? attackerDamageLeft : Math.min(attackerDamageLeft, blockerToughness);
                 const damageBlockerDeals = blockerSnapshot.chars.power ?? 0;
 
                 if (damageToDeal > 0) combatEvents.push({ kind: "damageObject", source: attackerSnapshot, target: blockerSnapshot, amount: damageToDeal, isCombatDamage: true });

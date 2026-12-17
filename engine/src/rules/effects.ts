@@ -51,7 +51,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
                 const proposed: PrimitiveEffectProposal[] = [];
                 for (const target of targets) {
                     if (target.kind !== "player") return fail("Only players can gain life");
-                    proposed.push({ kind: "proposed", event: { kind: "gainLife", who: target.id, amount: a.value } });
+                    proposed.push({ kind: "proposed", event: { kind: "gainLife", who: target.id, amount: a.value, source: ctx.sourceSnapshot } });
                 }
                 return goodResult(proposed);
             });
@@ -63,7 +63,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
                 const proposed: PrimitiveEffectProposal[] = [];
                 for (const target of targets) {
                     if (target.kind !== "player") return fail("Only players can lose life");
-                    proposed.push({ kind: "proposed", event: { kind: "loseLife", who: target.id, amount: a.value } });
+                    proposed.push({ kind: "proposed", event: { kind: "loseLife", who: target.id, amount: a.value, source: ctx.sourceSnapshot } });
                 }
                 return goodResult(proposed);
             });

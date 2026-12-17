@@ -199,41 +199,35 @@ function evalProposedEventLeaf(state: GameState, scope: EvalScope, event: Propos
         case "damageObject": {
             if (event.kind !== "damageObject") return goodResult(false);
             return goodResult(
-                !predicate.source ||
-                    (isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
-                        (!predicate.target || isTrue(evalObjectPredicate(scope, event.target, predicate.target))) &&
-                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)) &&
-                        (predicate.isCombatDamage === undefined || event.isCombatDamage === predicate.isCombatDamage)),
+                (!predicate.source || isTrue(evalObjectPredicate(scope, event.source, predicate.source))) &&
+                    (!predicate.target || isTrue(evalObjectPredicate(scope, event.target, predicate.target))) &&
+                    (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)) &&
+                    (predicate.isCombatDamage === undefined || event.isCombatDamage === predicate.isCombatDamage),
             );
         }
         case "damagePlayer": {
             if (event.kind !== "damagePlayer") return goodResult(false);
             return goodResult(
-                !predicate.source ||
-                    (isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
-                        (!predicate.target || isTrue(evalPlayerPredicate(state, scope, event.target, predicate.target))) &&
-                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)) &&
-                        (predicate.isCombatDamage === undefined || event.isCombatDamage === predicate.isCombatDamage)),
+                (!predicate.source || isTrue(evalObjectPredicate(scope, event.source, predicate.source))) &&
+                    (!predicate.target || isTrue(evalPlayerPredicate(state, scope, event.target, predicate.target))) &&
+                    (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)) &&
+                    (predicate.isCombatDamage === undefined || event.isCombatDamage === predicate.isCombatDamage),
             );
         }
         case "gainLife": {
             if (event.kind !== "gainLife") return goodResult(false);
             return goodResult(
-                !predicate.source ||
-                    (event.source !== undefined &&
-                        isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
-                        (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.who, predicate.player))) &&
-                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value))),
+                (!predicate.source || (event.source !== undefined && isTrue(evalObjectPredicate(scope, event.source, predicate.source)))) &&
+                    (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.who, predicate.player))) &&
+                    (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)),
             );
         }
         case "loseLife": {
             if (event.kind !== "loseLife") return goodResult(false);
             return goodResult(
-                !predicate.source ||
-                    (event.source !== undefined &&
-                        isTrue(evalObjectPredicate(scope, event.source, predicate.source)) &&
-                        (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.who, predicate.player))) &&
-                        (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value))),
+                (!predicate.source || (event.source !== undefined && isTrue(evalObjectPredicate(scope, event.source, predicate.source)))) &&
+                    (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.who, predicate.player))) &&
+                    (!predicate.amount || compareNumbers(event.amount, predicate.amount.op, predicate.amount.value)),
             );
         }
         default:

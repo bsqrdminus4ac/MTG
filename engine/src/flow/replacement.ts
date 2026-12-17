@@ -10,10 +10,9 @@ import type { ReplacementResult } from "../model/replacement";
 import { getRemainingPlayersInTurnOrder, type Binding, type GameState, type ObjectSnapshot, type ReplacementInProgress } from "../model/state";
 import type { Zone } from "../model/vocabulary";
 import type { EnteringState } from "../model/zones";
-import { applyReplacementToEvent, processProposedEvent, type ReplacementStep } from "../rules/applyEvent";
 import { executeFinalProposedEvent } from "../rules/effects";
 import { openDecision } from "../rules/pending";
-import { choosingPlayer } from "../rules/replacement";
+import { applyReplacementToEvent, choosingPlayer, processProposedEvent, type ReplacementStep } from "../rules/replacement";
 import { proposeZoneChange, proposeZoneChangeForDraw } from "../rules/zoneChange";
 import { finishCastCommit } from "./casting";
 import { continueCostPayment } from "./costs";
@@ -103,7 +102,7 @@ export function continueReplacement(state: GameState): ReplacementResult {
         );
         return ask(nextState, []);
     } else {
-        return askForOptionalReplacement(nextState, nextReplacement, result.player, nextEvent, result.replacement);
+        return askForOptionalReplacement(nextState, nextReplacement, result.replacement.controller, nextEvent, result.replacement);
     }
 }
 
@@ -136,9 +135,7 @@ export function applyReplacementDecision(state: GameState, chosen: readonly Choi
     let currentState = { ...state, pending: null, replacement: clearedReplacement };
 
     if (replacementToApply.modification.isOptional) {
-        const player = choosingPlayer(currentState, currentEvent);
-        if (!player) return fail("Unable to determine player to choose replacement effect");
-        return askForOptionalReplacement(currentState, clearedReplacement, player, currentEvent, replacementToApply);
+        return askForOptionalReplacement(currentState, clearedReplacement, replacementToApply.controller, currentEvent, replacementToApply);
     } else {
         const result = applyReplacementToEvent(currentState, currentEvent, replacementToApply);
         const replacementContinuationResult = applyReplacementResult(currentState, clearedReplacement, currentEvent, result);

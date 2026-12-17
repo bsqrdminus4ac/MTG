@@ -1,13 +1,22 @@
-import { isTrue } from "../core/result";
-import { assertNever } from "../core/util";
+import { fail, goodResult, isTrue, type Result } from "../core/result";
+import { assertNever, type OfKind } from "../core/util";
 import { getAllAbilities } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
+import type { Effect } from "../model/effects";
 import { evalProposedEventPredicate } from "../model/evalPredicates";
-import type { ProposedEvent } from "../model/events";
+import type { GameEvent, ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
-import { zoneChangeSubjectSnapshot } from "../model/replacement";
-import type { GameState } from "../model/state";
+import { zoneChangeSubjectSnapshot, type AmountOp, type EnterWithAction } from "../model/replacement";
+import type { EvalScope, GameState } from "../model/state";
+import { resolveAmount } from "./conditions";
 import { getActiveRulesModifications, rulesModAffectsObject, rulesModAffectsPlayer, rulesModRefKey } from "./rulesModifications";
+
+export type ReplacementStep =
+    | { ok: true; kind: "final"; event: ProposedEvent }
+    | { ok: true; kind: "replaced"; now: readonly ProposedEvent[]; then: readonly Effect[]; replacement: ReplacementData; systemEvent: GameEvent }
+    | { ok: true; kind: "optional"; player: PlayerId; replacement: ReplacementData }
+    | { ok: true; kind: "needsChoice"; player: PlayerId; options: readonly ReplacementData[] }
+    | { ok: false; error: string };
 
 export function getActiveReplacements(state: GameState): ReplacementData[] | undefined {
     return getActiveRulesModifications(state)
@@ -45,6 +54,14 @@ export function replacementsAffectingEvent(state: GameState, event: ProposedEven
                         sourceSnapshot: snapshot,
                     });
                 }
+            }
+        }
+
+        // Keyword replacements such as indestructible are also self-replacements, but are stored among active rules modifications.
+        const selfReplacementKeys = new Set(allSelf.map((replacement) => replacement.key));
+        for (const replacement of allStatic) {
+            if (replacement.affects.kind === "self" && replacement.source === objId && !selfReplacementKeys.has(replacement.key)) {
+                allSelf.push(replacement);
             }
         }
     }
@@ -106,5 +123,147 @@ export function choosingPlayer(state: GameState, event: ProposedEvent): PlayerId
             return event.who;
         default:
             return assertNever(event);
+    }
+}
+
+export function processProposedEvent(state: GameState, proposedEvent: ProposedEvent): ReplacementStep {
+    if (isNullEvent(proposedEvent)) return { ok: true, kind: "final", event: proposedEvent };
+
+    let [selfReplacements, staticReplacements] = replacementsAffectingEvent(state, proposedEvent);
+    selfReplacements = selfReplacements.filter((r) => !proposedEvent.appliedReplacements?.includes(r.key));
+    staticReplacements = staticReplacements.filter((r) => !proposedEvent.appliedReplacements?.includes(r.key));
+
+    if (selfReplacements.length === 0 && staticReplacements.length === 0) {
+        return { ok: true, kind: "final", event: proposedEvent };
+    }
+    const replacementsToConsider = selfReplacements.length > 0 ? selfReplacements : staticReplacements;
+
+    if (replacementsToConsider.length > 1) {
+        const player = choosingPlayer(state, proposedEvent);
+        if (!player) return fail("Invalid player to choose replacement for this event");
+        return { ok: true, kind: "needsChoice", player, options: replacementsToConsider };
+    }
+
+    const replacement = replacementsToConsider[0];
+    if (!replacement) return fail("Invalid replacement to apply");
+
+    if (replacement.modification.isOptional) {
+        const player = choosingPlayer(state, proposedEvent);
+        if (!player) return fail("Invalid player to choose replacement for this event");
+        return { ok: true, kind: "optional", player, replacement };
+    }
+
+    return applyReplacementToEvent(state, proposedEvent, replacement);
+}
+
+function isNullEvent(proposedEvent: ProposedEvent): boolean {
+    switch (proposedEvent.kind) {
+        case "damageObject":
+        case "damagePlayer":
+        case "gainLife":
+        case "loseLife":
+            return proposedEvent.amount <= 0;
+        default:
+            return false;
+    }
+}
+
+export function applyReplacementToEvent(state: GameState, proposedEvent: ProposedEvent, replacement: ReplacementData): Exclude<ReplacementStep, { kind: "needsChoice" | "optional" }> {
+    if (replacement.modification.kind !== "replace") {
+        return fail("Invalid replacement to apply");
+    }
+    const appliedReplacements = [...(proposedEvent.appliedReplacements ?? []), replacement.key];
+    const appliedEvent: GameEvent = { type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName };
+    const skipEvent: GameEvent = { type: "eventSkipped", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName };
+
+    switch (replacement.modification.action.kind) {
+        case "skip":
+            return {
+                ok: true,
+                kind: "replaced",
+                now: [],
+                then: [],
+                replacement,
+                systemEvent: skipEvent,
+            };
+        case "changeDestination": {
+            if (proposedEvent.kind !== "zoneChange") {
+                return fail("Change destination replacement can only be applied to zone change events");
+            }
+            const newEvent: ProposedEvent = { ...proposedEvent, to: replacement.modification.action.to, appliedReplacements };
+            return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent: appliedEvent };
+        }
+        case "enterWith": {
+            if (proposedEvent.kind !== "zoneChange") {
+                return fail("Enter with replacement can only be applied to zone change events");
+            }
+            const updated = updateEntersWith(state, proposedEvent, replacement.modification.action.changes, {
+                source: replacement.source,
+                controller: replacement.controller,
+                bindings: proposedEvent.bindings ?? {},
+            });
+            if (!updated.ok) {
+                return updated;
+            }
+            const newEvent: ProposedEvent = {
+                ...updated.value,
+                appliedReplacements: [...(proposedEvent.appliedReplacements ?? []), replacement.key],
+            };
+            return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent: appliedEvent };
+        }
+        case "instead": {
+            return { ok: true, kind: "replaced", now: [], then: replacement.modification.action.do, replacement, systemEvent: appliedEvent };
+        }
+        case "modifyAmount": {
+            if (!("amount" in proposedEvent)) return fail("Amount modification events can only be applied to event types with amounts in them, not" + proposedEvent.kind);
+            const newAmount = Math.max(0, replacement.modification.action.ops.reduce(applyOp, proposedEvent.amount));
+            if (newAmount <= 0) {
+                // If an event would now deal 0 damage, gain/lose 0 life, etc, treat it as skipped
+                return { ok: true, kind: "replaced", now: [], then: [], replacement, systemEvent: skipEvent };
+            } else {
+                const newEvent: ProposedEvent = {
+                    ...proposedEvent,
+                    amount: newAmount,
+                };
+                return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent: appliedEvent };
+            }
+        }
+        default:
+            return assertNever(replacement.modification.action);
+    }
+}
+
+export function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, "zoneChange">, changes: EnterWithAction, scope: EvalScope): Result<ProposedEvent> {
+    if (event.to !== "battlefield") return goodResult(event);
+    let counters: Record<string, number> = { ...event.enteringWith?.counters };
+    const ctx: EvalScope = { ...scope, bindings: event.bindings ?? scope.bindings };
+    for (const [counterType, amount] of Object.entries(changes.counters ?? {})) {
+        const resolvedAmount = resolveAmount(state, ctx, amount);
+        if (!resolvedAmount.ok) return resolvedAmount;
+        const newAmount = (counters[counterType] ?? 0) + resolvedAmount.value;
+        if (newAmount <= 0) delete counters[counterType];
+        else counters[counterType] = newAmount;
+    }
+    const tapped = changes.tapped ?? event.enteringWith?.tapped;
+    return goodResult({
+        ...event,
+        enteringWith: {
+            ...(Object.keys(counters).length > 0 ? { counters } : {}),
+            ...(tapped !== undefined ? { tapped } : {}),
+        },
+    });
+}
+
+export function applyOp(amount: number, op: AmountOp): number {
+    switch (op.op) {
+        case "set":
+            return op.value;
+        case "add":
+            return amount + op.value;
+        case "subtract":
+            return amount - op.value;
+        case "multiply":
+            const newVal = amount * op.value;
+            return op.round === "down" ? Math.floor(newVal) : Math.ceil(newVal);
     }
 }

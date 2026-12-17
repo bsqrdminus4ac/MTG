@@ -11,10 +11,10 @@ import type { ObjectPredicate } from "../model/predicates";
 import type { Bindings, CostPaymentInProgress, EvalScope, GameState, ObjectSnapshot } from "../model/state";
 import { getFlagBinding } from "../rules/bindings";
 import { resolveAmount } from "../rules/conditions";
-import { loseLife, tapPermanent } from "../rules/primitives";
+import { tapPermanent } from "../rules/primitives";
 import { getTotalCostModifications } from "../rules/rulesModifications";
 import { runManaAbilityResolution } from "./manaAbilities";
-import { performZoneChange } from "./replacement";
+import { beginReplacement, performZoneChange } from "./replacement";
 
 export function getAbilityCost(state: GameState, source: ObjectId, ability: AbilityOfKind<"spell" | "activated">): Cost | null {
     return ability.kind === "spell" ? (getCharacteristics(state, source)?.cost ?? null) : ability.cost;
@@ -164,7 +164,10 @@ export function paySingleCost(state: GameState, cost: ResolvedCostComponent, cos
             );
         }
         case "payLife": {
-            return doneFromApply(loseLife(state, costPayment.payer, cost.amount, true));
+            const payer = state.players[costPayment.payer];
+            if (!payer) return fail("Invalid player to lose life");
+            if (payer.life < cost.amount) return fail("Player does not have enough life to lose");
+            return beginReplacement(state, [{ kind: "loseLife", who: costPayment.payer, amount: cost.amount, payingCost: true }], { kind: "payCosts" });
         }
         case "sacrifice": {
             const selected = costPayment.costChoices[costPayment.currentCostIndex];

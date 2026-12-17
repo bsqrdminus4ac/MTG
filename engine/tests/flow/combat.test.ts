@@ -4,8 +4,11 @@ import { beginCombat, beginDeclareBlockers, processCombatDamage, startCombatDama
 import { beginResolution } from "../../src/flow/resolution";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { hasKeyword, snapshotObject } from "../../src/model/characteristics";
+import type { StaticEffect } from "../../src/model/continuous";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, nextID, playerId, type ObjectId, type StackId } from "../../src/model/ids";
+import type { ProposedEventPredicate } from "../../src/model/predicates";
+import type { ReplacementModification } from "../../src/model/replacement";
 import type { GameState, Target } from "../../src/model/state";
 import { createGame } from "../../src/setup";
 import { makeContinuousEffect, moveObjectForTest as moveObject } from "../helpers";
@@ -26,6 +29,39 @@ const creature = (id: string, power: number, toughness: number, abilities: CardD
     abilities,
 });
 
+function damageReplacement(id: string, name: string, affects: StaticEffect["affects"], when: ProposedEventPredicate, action: ReplacementModification["action"], isOptional = false): CardDefinition {
+    return {
+        id: cardDefId(id),
+        name,
+        cost: [],
+        colors: [],
+        supertypes: [],
+        types: ["Enchantment"],
+        subtypes: [],
+        power: null,
+        toughness: null,
+        abilities: [
+            {
+                kind: "static",
+                activeZones: ["battlefield"],
+                effect: {
+                    affects,
+                    modifications: [
+                        {
+                            kind: "replace",
+                            when,
+                            action,
+                            description: name,
+                            ...(isOptional ? { isOptional: true } : {}),
+                        },
+                    ],
+                },
+                text: name,
+            },
+        ],
+    };
+}
+
 function mustMoveToBattlefield(state: GameState, id: ObjectId) {
     const moved = moveObject(state, id, "battlefield");
     if (moved === null) throw new Error(`Could not move object ${id} to battlefield`);
@@ -45,11 +81,12 @@ function expectDamageSummary(events: readonly GameEvent[], expected: (readonly [
 function combatState(
     attackerDefinition: CardDefinition,
     blockerDefinitions: readonly CardDefinition[] = [],
+    replacementDefinitions: readonly CardDefinition[] = [],
 ): { readonly state: GameState; readonly attacker: ObjectId; readonly blockers: readonly ObjectId[] } {
     const initial = createGame(
-        [attackerDefinition, ...blockerDefinitions],
+        [attackerDefinition, ...blockerDefinitions, ...replacementDefinitions],
         [
-            { id: alice, deck: [attackerDefinition.id] },
+            { id: alice, deck: [attackerDefinition.id, ...replacementDefinitions.map((definition) => definition.id)] },
             { id: bob, deck: blockerDefinitions.map((definition) => definition.id) },
         ],
     );
@@ -65,6 +102,12 @@ function combatState(
         const blockerOnBattlefield = mustMoveToBattlefield(state, blockerCard);
         state = blockerOnBattlefield.state;
         blockers.push(blockerOnBattlefield.newId);
+    }
+
+    for (const definition of replacementDefinitions) {
+        const replacementCard = state.players[alice]?.library.find((id) => state.objects[id]?.definitionId === definition.id);
+        if (replacementCard === undefined) throw new Error(`Expected ${definition.name} in Alice's library`);
+        state = mustMoveToBattlefield(state, replacementCard).state;
     }
 
     state = {
@@ -154,10 +197,13 @@ describe("combat damage", () => {
             };
             const spellAbility = restrictionSpell.abilities[0];
             if (spellAbility?.kind !== "spell") throw new Error("Expected a spell ability");
-            const initialState = createGame([restrictionSpell, lateCreature], [
-                { id: alice, deck: [restrictionSpell.id, lateCreature.id] },
-                { id: bob, deck: [] },
-            ]);
+            const initialState = createGame(
+                [restrictionSpell, lateCreature],
+                [
+                    { id: alice, deck: [restrictionSpell.id, lateCreature.id] },
+                    { id: bob, deck: [] },
+                ],
+            );
             const spellCard = initialState.players[alice]?.library.find((id) => initialState.objects[id]?.definitionId === restrictionSpell.id);
             if (spellCard === undefined) throw new Error("Expected the restriction spell in Alice's library");
             const spellOnStack = moveObject(initialState, spellCard, "stack");
@@ -356,6 +402,19 @@ describe("combat damage", () => {
         ]);
     });
 
+    test("a zero-power blocked attacker takes damage from its blocker without dealing damage", () => {
+        const { state, attacker, blockers } = combatState(creature("attacker", 0, 4), [creature("blocker", 2, 2)]);
+        const blocker = blockers[0]!;
+
+        const result = processCombatDamage(state);
+
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.state.objects[attacker]?.damage).toBe(2);
+        expect(result.state.objects[blocker]?.damage).toBe(0);
+        expectDamageSummary(result.events, [[{ kind: "object", id: attacker }, 2, true]]);
+    });
+
     test("a trampling attacker assigns lethal damage to its blocker and excess to the player", () => {
         const { state, attacker, blockers } = combatState(creature("trampler", 5, 5, [{ kind: "keyword", keyword: "trample" }]), [creature("blocker", 2, 2)]);
         const blocker = blockers[0]!;
@@ -380,6 +439,40 @@ describe("combat damage", () => {
             [{ kind: "object", id: blocker }, 2, true],
             [{ kind: "object", id: attacker }, 2, true],
             [{ kind: "player", id: bob }, 3, true],
+        ]);
+    });
+
+    test("an attacker deals damage to only as many blockers as its power allows", () => {
+        const { state, blockers } = combatState(creature("attacker", 3, 5), [creature("first-blocker", 0, 2), creature("second-blocker", 0, 2), creature("third-blocker", 0, 2)]);
+        const result = startCombatDamage(state);
+
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        const decision = result.state.pending;
+        expect(decision?.kind).toBe("order");
+        if (decision?.kind !== "order") return;
+
+        const ordered = submitAnswer(result.state, {
+            player: alice,
+            decision: decision.id,
+            answer: { kind: "order", order: [0, 1, 2] },
+        });
+
+        expect(ordered.ok).toBe(true);
+        if (!ordered.ok) return;
+        expect(ordered.state.objects[blockers[0]!]).toBeUndefined();
+        const firstBlockerMoved = ordered.events.find((event) => event.type === "cardMoved" && event.oldId === blockers[0]);
+        expect(firstBlockerMoved).toMatchObject({
+            type: "cardMoved",
+            from: "battlefield",
+            to: "graveyard",
+            before: { id: blockers[0], damage: 2, zone: "battlefield" },
+        });
+        expect(ordered.state.objects[blockers[1]!]?.damage).toBe(1);
+        expect(ordered.state.objects[blockers[2]!]?.damage).toBe(0);
+        expectDamageSummary(ordered.events, [
+            [{ kind: "object", id: blockers[0]! }, 2, true],
+            [{ kind: "object", id: blockers[1]! }, 1, true],
         ]);
     });
 
@@ -428,6 +521,197 @@ describe("combat damage", () => {
             [{ kind: "object", id: attacker }, 1, true],
             [{ kind: "object", id: blockers[0]! }, 3, true],
             [{ kind: "object", id: attacker }, 1, true],
+        ]);
+    });
+
+    test("preventing damage to the attacker leaves the rest of the combat damage batch intact", () => {
+        const attackerDefinition = { ...creature("attacker", 3, 4), subtypes: ["Attacker"] };
+        const replacement = damageReplacement(
+            "prevent-attacker-damage",
+            "Prevent Attacker Damage",
+            { kind: "matchingObjects", filter: { kind: "hasType", type: "Creature" } },
+            { kind: "damageObject", target: { kind: "hasSubtype", type: "Attacker" }, isCombatDamage: true },
+            { kind: "modifyAmount", ops: [{ op: "set", value: 0 }] },
+        );
+        const { state, attacker, blockers } = combatState(attackerDefinition, [creature("blocker", 2, 4)], [replacement]);
+        const blocker = blockers[0]!;
+
+        const result = processCombatDamage(state);
+
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.state.objects[attacker]?.damage).toBe(0);
+        expect(result.state.objects[blocker]?.damage).toBe(3);
+        expectDamageSummary(result.events, [[{ kind: "object", id: blocker }, 3, true]]);
+    });
+
+    test("combat damage pauses for a replacement choice and resumes with priority after combat is cleared", () => {
+        const affectsPlayers: StaticEffect["affects"] = { kind: "matchingPlayers", filter: { kind: "anyPlayer" } };
+        const prevent = damageReplacement(
+            "prevent-player-combat-damage",
+            "Prevent Combat Damage",
+            affectsPlayers,
+            { kind: "damagePlayer", target: { kind: "anyPlayer" }, isCombatDamage: true },
+            { kind: "modifyAmount", ops: [{ op: "set", value: 0 }] },
+        );
+        const convert = damageReplacement(
+            "convert-player-combat-damage",
+            "Convert Combat Damage",
+            affectsPlayers,
+            { kind: "damagePlayer", target: { kind: "anyPlayer" }, isCombatDamage: true },
+            {
+                kind: "instead",
+                do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }],
+            },
+        );
+        const { state } = combatState(creature("attacker", 3, 2), [], [prevent, convert]);
+
+        const waiting = processCombatDamage(state);
+
+        expect(waiting.ok).toBe(true);
+        if (!waiting.ok || waiting.state.pending?.kind !== "choose") return;
+        expect(waiting.state.combat).toBeNull();
+        const prevention = waiting.state.pending.options.find((option) => option.label.includes(prevent.name));
+        expect(prevention).toBeDefined();
+        if (!prevention) return;
+
+        const resumed = submitAnswer(waiting.state, {
+            player: bob,
+            decision: waiting.state.pending.id,
+            answer: { kind: "choose", selected: [prevention.id] },
+        });
+
+        expect(resumed.ok).toBe(true);
+        if (!resumed.ok) return;
+        expect(resumed.state.combat).toBeNull();
+        expect(resumed.state.pending?.kind).toBe("priority");
+        expect(resumed.state.pending?.player).toBe(alice);
+        expect(resumed.state.replacement).toBeNull();
+        expect(resumed.state.priority?.holder).toBe(alice);
+        expect(resumed.state.players[bob]?.life).toBe(20);
+    });
+
+    test("reports each combat damage event once after the final replacement choice", () => {
+        const attackerDefinition = { ...creature("attacker", 3, 4), subtypes: ["Attacker"] };
+        const replacement = damageReplacement(
+            "optionally-reduce-attacker-damage",
+            "Optionally Reduce Attacker Damage",
+            { kind: "matchingObjects", filter: { kind: "hasType", type: "Creature" } },
+            { kind: "damageObject", target: { kind: "hasSubtype", type: "Attacker" }, isCombatDamage: true },
+            { kind: "modifyAmount", ops: [{ op: "set", value: 1 }] },
+            true,
+        );
+        const { state, attacker, blockers } = combatState(attackerDefinition, [creature("blocker", 2, 4)], [replacement]);
+        const blocker = blockers[0]!;
+
+        const waiting = processCombatDamage(state);
+
+        expect(waiting.ok).toBe(true);
+        if (!waiting.ok || waiting.state.pending?.kind !== "yesNo") return;
+        expect(damageSummary(waiting.events)).toHaveLength(0);
+
+        const resumed = submitAnswer(waiting.state, {
+            player: alice,
+            decision: waiting.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+
+        expect(resumed.ok).toBe(true);
+        if (!resumed.ok) return;
+        expect(damageSummary(resumed.events)).toEqual([
+            [{ kind: "object", id: attacker }, 1, true],
+            [{ kind: "object", id: blocker }, 3, true],
+        ]);
+        expect(resumed.state.objects[blocker]?.damage).toBe(3);
+        expect(resumed.state.objects[attacker]?.damage).toBe(1);
+    });
+
+    test("runs both instead follow-ups in a batch when the first follow-up asks a question", () => {
+        const attackerDefinition = { ...creature("attacker", 3, 4), subtypes: ["Attacker"] };
+        const blockerDefinition = { ...creature("blocker", 2, 2), subtypes: ["Blocker"] };
+        const firstReplacement = damageReplacement(
+            "ask-before-gaining-life",
+            "Ask Before Gaining Life",
+            { kind: "matchingObjects", filter: { kind: "hasType", type: "Creature" } },
+            { kind: "damageObject", target: { kind: "hasSubtype", type: "Attacker" }, isCombatDamage: true },
+            {
+                kind: "instead",
+                do: [
+                    { kind: "askYesNo", who: { kind: "player", who: "controller" }, prompt: "Gain life?", bindAs: "gainLife" },
+                    {
+                        kind: "if",
+                        condition: { kind: "flag", name: "gainLife" },
+                        then: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 4 }],
+                    },
+                ],
+            },
+        );
+        const secondReplacement = damageReplacement(
+            "gain-life-after-question",
+            "Gain Life After Question",
+            { kind: "matchingObjects", filter: { kind: "hasType", type: "Creature" } },
+            { kind: "damageObject", target: { kind: "hasSubtype", type: "Blocker" }, isCombatDamage: true },
+            {
+                kind: "instead",
+                do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 6 }],
+            },
+        );
+        const { state } = combatState(attackerDefinition, [blockerDefinition], [firstReplacement, secondReplacement]);
+
+        const waiting = processCombatDamage(state);
+
+        expect(waiting.ok).toBe(true);
+        if (!waiting.ok || waiting.state.pending?.kind !== "yesNo") return;
+        expect(waiting.state.players[alice]?.life).toBe(20);
+        expect(waiting.events).toHaveLength(0);
+
+        const resumed = submitAnswer(waiting.state, {
+            player: alice,
+            decision: waiting.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+
+        expect(resumed.ok).toBe(true);
+        if (!resumed.ok) return;
+        expect(resumed.state.players[alice]?.life).toBe(30);
+        expect(resumed.state.replacement).toBeNull();
+        expect(resumed.state.combat).toBeNull();
+        expect(resumed.events.filter((event) => event.type === "lifeChanged")).toEqual([
+            { type: "lifeChanged", player: alice, delta: 4 },
+            { type: "lifeChanged", player: alice, delta: 6 },
+        ]);
+        expect(damageSummary(resumed.events)).toHaveLength(0);
+    });
+
+    test("trample damage to the player can be prevented without preventing damage to the blocker", () => {
+        const replacement = damageReplacement(
+            "prevent-trample-player-damage",
+            "Prevent Trample Player Damage",
+            { kind: "matchingPlayers", filter: { kind: "anyPlayer" } },
+            { kind: "damagePlayer", target: { kind: "anyPlayer" }, isCombatDamage: true },
+            { kind: "modifyAmount", ops: [{ op: "set", value: 0 }] },
+        );
+        const { state, attacker, blockers } = combatState(creature("trampler", 5, 5, [{ kind: "keyword", keyword: "trample" }]), [creature("blocker", 2, 2)], [replacement]);
+        const blocker = blockers[0]!;
+
+        const result = processCombatDamage(state);
+
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.state.objects[blocker]).toBeUndefined();
+        expect(result.events).toContainEqual(
+            expect.objectContaining({
+                type: "cardMoved",
+                oldId: blocker,
+                from: "battlefield",
+                to: "graveyard",
+                before: expect.objectContaining({ id: blocker, damage: 2, zone: "battlefield" }),
+            }),
+        );
+        expect(result.state.players[bob]?.life).toBe(20);
+        expectDamageSummary(result.events, [
+            [{ kind: "object", id: attacker }, 2, true],
+            [{ kind: "object", id: blocker }, 2, true],
         ]);
     });
 });

@@ -114,7 +114,7 @@ export type ProposedEvent = { appliedReplacements?: RulesModKey[] } & (
     | { kind: "damageObject"; source: ObjectSnapshot; target: ObjectSnapshot; amount: number; isCombatDamage: boolean }
     | { kind: "damagePlayer"; source: ObjectSnapshot; target: PlayerId; amount: number; isCombatDamage: boolean }
     | { kind: "gainLife"; who: PlayerId; amount: number; source?: ObjectSnapshot }
-    | { kind: "loseLife"; who: PlayerId; amount: number; source?: ObjectSnapshot }
+    | { kind: "loseLife"; who: PlayerId; amount: number; source?: ObjectSnapshot; payingCost?: boolean }
 );
 
 //#endregion

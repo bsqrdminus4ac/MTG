@@ -3,10 +3,10 @@ import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices, s
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { snapshotObject } from "../../src/model/characteristics";
+import type { TotalCost } from "../../src/model/costs";
 import { cardDefId, playerId, type ObjectId, type PlayerId } from "../../src/model/ids";
 import { emptyPool } from "../../src/model/mana";
 import type { GameState, ObjectSnapshot } from "../../src/model/state";
-import type { TotalCost } from "../../src/model/costs";
 import { createGame } from "../../src/setup";
 import { moveDefinition } from "../helpers";
 
@@ -34,6 +34,31 @@ const artifact: CardDefinition = {
     subtypes: [],
     power: null,
     toughness: null,
+};
+
+const lifeLossReplacement: CardDefinition = {
+    ...artifact,
+    id: cardDefId("cost-test-life-loss-replacement"),
+    name: "Cost Test Life Loss Replacement",
+    types: ["Enchantment"],
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            effect: {
+                affects: { kind: "matchingPlayers", filter: { kind: "anyPlayer" } },
+                modifications: [
+                    {
+                        kind: "replace",
+                        when: { kind: "loseLife", player: { kind: "anyPlayer" } },
+                        action: { kind: "modifyAmount", ops: [{ op: "add", value: 1 }] },
+                        description: "Increase life loss by 1.",
+                    },
+                ],
+            },
+            text: "If a player would lose life, they lose 1 more life.",
+        },
+    ],
 };
 
 const instant: CardDefinition = {
@@ -138,17 +163,7 @@ function startCostPaymentForTest(
                   card: sourceSnapshot.id,
               };
 
-    return startCostPayment(
-        { ...state, casting },
-        player,
-        sourceSnapshot,
-        ability,
-        cost,
-        costChoices,
-        {},
-        "cast",
-        [],
-    );
+    return startCostPayment({ ...state, casting }, player, sourceSnapshot, ability, cost, costChoices, {}, "cast", []);
 }
 
 describe("calculateFinalCost", () => {
@@ -220,23 +235,11 @@ describe("startCostPayment", () => {
         };
         const cost = {
             mana: { generic: 1, pips: [] },
-            components: [
-                { kind: "tapSelf" as const },
-                { kind: "payLife" as const, amount: 2 },
-                { kind: "sacrifice" as const, amount: 1 },
-                { kind: "discard" as const, amount: 1 },
-            ],
+            components: [{ kind: "tapSelf" as const }, { kind: "payLife" as const, amount: 2 }, { kind: "sacrifice" as const, amount: 1 }, { kind: "discard" as const, amount: 1 }],
             changes: [],
         };
         const costChoices = [[], [], [sacrificeTarget.newId], [discardTarget.newId]];
-        const result = startCostPaymentForTest(
-            state,
-            alice,
-            sourceSnapshot(state, source.newId),
-            ability,
-            cost,
-            costChoices,
-        );
+        const result = startCostPaymentForTest(state, alice, sourceSnapshot(state, source.newId), ability, cost, costChoices);
 
         if (!result.ok) throw new Error(result.error);
         expect(result.state.players[alice]?.manaPool).toEqual({ W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 });
@@ -249,6 +252,35 @@ describe("startCostPayment", () => {
             "cardMoved",
             "cardDiscarded",
         ]);
+    });
+
+    test("pays life costs through life loss replacement effects", () => {
+        let state = game([artifact, lifeLossReplacement]);
+        const source = moveDefinition(state, alice, artifact, "battlefield");
+        state = source.state;
+        const replacement = moveDefinition(state, alice, lifeLossReplacement, "battlefield");
+        state = replacement.state;
+
+        const result = startCostPaymentForTest(state, alice, sourceSnapshot(state, source.newId), emptyActivatedAbility, { mana: null, components: [{ kind: "payLife", amount: 2 }], changes: [] }, [
+            [],
+        ]);
+
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.state.players[alice]?.life).toBe(17);
+        expect(result.events).toContainEqual(
+            expect.objectContaining({
+                type: "replacementApplied",
+                source: replacement.newId,
+                event: expect.objectContaining({
+                    kind: "loseLife",
+                    who: alice,
+                    amount: 2,
+                    payingCost: true,
+                }),
+            }),
+        );
+        expect(result.events).toContainEqual({ type: "lifeChanged", player: alice, delta: -3 });
     });
 
     test("does not process components when mana cannot be paid", () => {
@@ -274,14 +306,7 @@ describe("startCostPayment", () => {
         if (!spell || spell.kind !== "spell") throw new Error("Expected a spell ability");
 
         const cost = { mana: null, components: [{ kind: "tapSelf" as const }, { kind: "sacrificeSelf" as const }], changes: [] };
-        const result = startCostPaymentForTest(
-            spellObject.state,
-            alice,
-            sourceSnapshot(spellObject.state, spellObject.newId),
-            spell,
-            cost,
-            [[], []],
-        );
+        const result = startCostPaymentForTest(spellObject.state, alice, sourceSnapshot(spellObject.state, spellObject.newId), spell, cost, [[], []]);
 
         if (!result.ok) throw new Error(result.error);
         expect(result.events).not.toContainEqual(expect.objectContaining({ type: "permanentTapped" }));

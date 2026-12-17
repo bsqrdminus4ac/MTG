@@ -38,6 +38,25 @@ const zeroToughnessCreature: CardDefinition = {
     toughness: 0,
 };
 
+const zeroToughnessDiesCreature: CardDefinition = {
+    ...zeroToughnessCreature,
+    id: cardDefId("sba-test-zero-toughness-dies-creature"),
+    name: "SBA Test Zero-Toughness Dies Creature",
+    abilities: [
+        {
+            kind: "triggered",
+            trigger: {
+                event: "cardMoved",
+                when: { kind: "cardMoved", object: { kind: "isSource" }, from: "battlefield", to: "graveyard" },
+            },
+            targets: [],
+            effects: [],
+            triggerableZones: ["battlefield"],
+            text: "When this creature dies, do nothing.",
+        },
+    ],
+};
+
 const optionalExileReplacement: CardDefinition = {
     ...lord,
     id: cardDefId("sba-test-optional-exile-replacement"),
@@ -208,5 +227,42 @@ describe("state-based action LKI", () => {
         expect(resumed.events.filter((event) => event.type === "priorityPassed" && event.player === alice)).toHaveLength(1);
         expect(resumed.events.filter((event) => event.type === "cardMoved" && event.from === "battlefield" && event.to === "exile")).toHaveLength(1);
         expect(resumed.state.exile).toHaveLength(1);
+    });
+
+    test("places dies triggers after an SBA replacement choice and gives priority to the active player", () => {
+        const initial = createGame(
+            [zeroToughnessDiesCreature, optionalExileReplacement],
+            [
+                { id: alice, deck: [optionalExileReplacement.id] },
+                { id: bob, deck: [zeroToughnessDiesCreature.id] },
+            ],
+        );
+        const replacement = moveObject(initial, initial.players[alice]!.library[0]!, "battlefield")!;
+        const dyingCreature = moveObject(replacement.state, replacement.state.players[bob]!.library[0]!, "battlefield")!;
+        const state: GameState = {
+            ...dyingCreature.state,
+            turn: { ...dyingCreature.state.turn, activePlayer: alice, step: "precombatMain" },
+            pending: null,
+        };
+
+        const waiting = grantPriority(state, [], bob, 0);
+
+        if (!waiting.ok || waiting.state.pending?.kind !== "yesNo") throw new Error("Expected an SBA replacement choice");
+        expect(waiting.state.pending.player).toBe(alice);
+        const resumed = submitAnswer(waiting.state, {
+            player: alice,
+            decision: waiting.state.pending.id,
+            answer: { kind: "yesNo", value: false },
+        });
+
+        if (!resumed.ok) throw new Error(resumed.error);
+        expect(resumed.state.stack).toContainEqual(expect.objectContaining({
+            kind: "ability",
+            controller: bob,
+            ability: expect.objectContaining({ kind: "triggered" }),
+        }));
+        expect(resumed.state.pending).toMatchObject({ kind: "priority", player: alice });
+        expect(resumed.state.priority?.holder).toBe(alice);
+        expect(resumed.events).toContainEqual(expect.objectContaining({ type: "cardMoved", oldId: dyingCreature.newId, from: "battlefield", to: "graveyard" }));
     });
 });

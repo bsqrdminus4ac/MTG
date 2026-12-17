@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { snapshotObject } from "../../src/model/characteristics";
-import { evalObjectPredicate } from "../../src/model/evalPredicates";
+import { evalObjectPredicate, evalProposedEventPredicate } from "../../src/model/evalPredicates";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { ObjectPredicate } from "../../src/model/predicates";
 import type { GameState } from "../../src/model/state";
@@ -23,6 +23,63 @@ const bear: CardDefinition = {
 };
 
 describe("evalPredicate", () => {
+    test("an absent proposed-event source predicate does not skip other checks", () => {
+        const initial = createGame(
+            [bear],
+            [
+                { id: alice, deck: [bear.id] },
+                { id: playerId("bob"), deck: [] },
+            ],
+        );
+        const card = initial.players[alice]?.library[0];
+        if (!card) throw new Error("Expected a card in Alice's library");
+        const moved = moveObject(initial, card, "battlefield");
+        if (!moved) throw new Error("Expected card to move to the battlefield");
+        const source = snapshotObject(moved.state, moved.newId);
+        if (!source) throw new Error("Expected a source snapshot");
+        const scope = { bindings: {}, controller: alice, source: moved.newId };
+
+        expect(evalProposedEventPredicate(moved.state, scope, {
+            kind: "damageObject",
+            source,
+            target: source,
+            amount: 2,
+            isCombatDamage: false,
+        }, {
+            kind: "damageObject",
+            target: { kind: "hasSubtype", type: "Wolf" },
+        })).toEqual({ ok: true, value: false });
+
+        expect(evalProposedEventPredicate(moved.state, scope, {
+            kind: "damagePlayer",
+            source,
+            target: alice,
+            amount: 2,
+            isCombatDamage: false,
+        }, {
+            kind: "damagePlayer",
+            target: { kind: "opponent" },
+        })).toEqual({ ok: true, value: false });
+
+        expect(evalProposedEventPredicate(moved.state, scope, {
+            kind: "gainLife",
+            who: alice,
+            amount: 2,
+        }, {
+            kind: "gainLife",
+            player: { kind: "opponent" },
+        })).toEqual({ ok: true, value: false });
+
+        expect(evalProposedEventPredicate(moved.state, scope, {
+            kind: "loseLife",
+            who: alice,
+            amount: 2,
+        }, {
+            kind: "loseLife",
+            amount: { op: ">=", value: 3 },
+        })).toEqual({ ok: true, value: false });
+    });
+
     test("a creature made black by a setColors effect does not match nonblack creature", () => {
         const initial = createGame(
             [bear],

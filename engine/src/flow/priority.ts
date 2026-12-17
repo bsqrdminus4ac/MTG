@@ -37,9 +37,15 @@ export function givePriorityToActivePlayer(state: GameState, events: readonly Ga
     return grantPriority(state, events, state.turn.activePlayer, 0);
 }
 
-export function stabilize(state: GameState, events: readonly GameEvent[], nextPriorityHolder: PlayerId, checkedEventCount = 0, changesMade = false): { result: ApplyResult; changesMade: boolean } {
+export function stabilize(
+    state: GameState,
+    events: readonly GameEvent[],
+    nextPriorityHolder: PlayerId,
+    checkedEventCount = 0,
+    changesMade = false,
+): { result: ApplyResult; changesMade: boolean; priorityHolder: PlayerId } {
     const result = performStateBasedActions(state);
-    if (!result.ok) return { result, changesMade: false };
+    if (!result.ok) return { result, changesMade: false, priorityHolder: nextPriorityHolder };
     const priorEvents = [...events, ...result.events];
     if (result.status === "waiting") {
         const stabilization: StabilizationInProgress = {
@@ -47,7 +53,7 @@ export function stabilize(state: GameState, events: readonly GameEvent[], nextPr
             checkedEventCount,
             priorityHolder: nextPriorityHolder,
         };
-        return { result: ok({ ...result.state, stabilization }, []), changesMade: true }; // Don't emit events until decisions have all been made, store them in pendingEvents instead
+        return { result: ok({ ...result.state, stabilization }, []), changesMade: true, priorityHolder: nextPriorityHolder }; // Don't emit events until decisions have all been made, store them in pendingEvents instead
     }
     if (result.changesMade) {
         return stabilize(result.state, priorEvents, nextPriorityHolder, checkedEventCount, true);
@@ -57,16 +63,16 @@ export function stabilize(state: GameState, events: readonly GameEvent[], nextPr
     // If any triggers were placed, the priority holder is the active player. If no triggers were placed, the priority holder is the player who had priority before stabilization.
     const [checkedEvents, uncheckedEvents] = [priorEvents.slice(0, checkedEventCount), priorEvents.slice(checkedEventCount)];
     const triggerResult = detectTriggers(result.state, uncheckedEvents);
-    if (!triggerResult.ok) return { result: triggerResult, changesMade: false };
+    if (!triggerResult.ok) return { result: triggerResult, changesMade: false, priorityHolder: nextPriorityHolder };
     const allEvents = [...checkedEvents, ...triggerResult.events];
     if (triggerResult.changesMade) {
-        return stabilize(triggerResult.state, allEvents, nextPriorityHolder, checkedEventCount + uncheckedEvents.length, true); // Could use triggerResult.event.length instead of result.events.length, but only if we continue to assume detectTriggers doesn't add any new events
+        return stabilize(triggerResult.state, allEvents, state.turn.activePlayer, checkedEventCount + uncheckedEvents.length, true); // Could use triggerResult.event.length instead of result.events.length, but only if we continue to assume detectTriggers doesn't add any new events
     }
 
     const placedTriggersResult = placePendingTriggers(triggerResult.state, allEvents);
-    if (!placedTriggersResult.ok) return { result: placedTriggersResult, changesMade: false };
+    if (!placedTriggersResult.ok) return { result: placedTriggersResult, changesMade: false, priorityHolder: nextPriorityHolder };
 
-    return { result: ok(placedTriggersResult.state, placedTriggersResult.events), changesMade };
+    return { result: ok(placedTriggersResult.state, placedTriggersResult.events), changesMade, priorityHolder: nextPriorityHolder };
 }
 
 export function resumeStabilization(state: GameState, events: readonly GameEvent[]): ApplyResult {
@@ -78,7 +84,13 @@ export function grantPriority(state: GameState, events: readonly GameEvent[], ho
     const stabilized = stabilize({ ...state, pending: null }, events, holder, checkedEventCount, changesMade); // grantPriority is responsible for clearing the decision that was just made in addition to returning the new one
     if (!stabilized.result.ok) return stabilized.result;
     if (stabilized.result.state.pending) return stabilized.result; // If a placed trigger needs a decision made, do that before granting priority
-    return ok(withPriorityDecision({ ...stabilized.result.state, priority: { holder, consecutivePasses: stabilized.changesMade ? 0 : consecutivePasses } }), stabilized.result.events);
+    return ok(
+        withPriorityDecision({
+            ...stabilized.result.state,
+            priority: { holder: stabilized.priorityHolder, consecutivePasses: stabilized.changesMade ? 0 : consecutivePasses },
+        }),
+        stabilized.result.events,
+    );
 }
 
 /**

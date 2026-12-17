@@ -71,6 +71,35 @@ const treasureChest: CardDefinition = {
     ],
 };
 
+const optionalExileOnSacrifice: CardDefinition = {
+    ...treasureChest,
+    id: cardDefId("mana-ability-optional-exile-on-sacrifice"),
+    name: "Optional Exile on Sacrifice",
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            effect: {
+                affects: {
+                    kind: "matchingObjects",
+                    filter: { kind: "hasType", type: "Artifact" },
+                    zones: ["battlefield"],
+                },
+                modifications: [
+                    {
+                        kind: "replace",
+                        when: { kind: "zoneChange", from: "battlefield", to: "graveyard", cause: ["sacrifice"] },
+                        action: { kind: "changeDestination", to: "exile" },
+                        description: "You may exile that artifact instead.",
+                        isOptional: true,
+                    },
+                ],
+            },
+            text: "You may exile an artifact sacrificed this way instead.",
+        },
+    ],
+};
+
 const oneManaSpell: CardDefinition = {
     id: cardDefId("mana-ability-one-mana-spell"),
     name: "One Mana Spell",
@@ -326,6 +355,32 @@ const discardCard: CardDefinition = {
 const oneGeneric = { generic: 1, pips: [] } as const;
 
 describe("mana abilities", () => {
+    test("reports a mana ability's tap before the replacement applied during its costs", () => {
+        const state = createGame(
+            [treasureChest, optionalExileOnSacrifice],
+            [
+                { id: alice, deck: [treasureChest.id, optionalExileOnSacrifice.id] },
+                { id: bob, deck: [] },
+            ],
+        );
+        const source = moveDefinition(state, alice, treasureChest, "battlefield");
+        const replacement = moveDefinition(source.state, alice, optionalExileOnSacrifice, "battlefield");
+        const waiting = activateManaAbility(replacement.state, alice, source.newId, { kind: "printed", index: 0 });
+
+        if (!waiting.ok || waiting.status !== "waiting" || waiting.state.pending?.kind !== "yesNo") throw new Error("Expected an optional replacement decision");
+        const resumed = submitAnswer(waiting.state, {
+            player: alice,
+            decision: waiting.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+
+        if (!resumed.ok) throw new Error(resumed.error);
+        const tapIndex = resumed.events.findIndex((event) => event.type === "permanentTapped" && event.object === source.newId);
+        const replacementIndex = resumed.events.findIndex((event) => event.type === "replacementApplied" && event.source === replacement.newId);
+        expect(tapIndex).toBeGreaterThanOrEqual(0);
+        expect(replacementIndex).toBeGreaterThan(tapIndex);
+    });
+
     test("mana search terminates when a source can add unusable mana indefinitely", () => {
         const state = createGame(
             [unboundedRedManaSource],
