@@ -1,5 +1,5 @@
 import { ask, done, fail, type Failure, type FlowResult } from "../core/result";
-import { assertNever, withEntry } from "../core/util";
+import { assertNever, withEntry, type OfKind } from "../core/util";
 import { getCardName } from "../model/characteristics";
 import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation, type ReplacementContinuation } from "../model/decisions";
 import { isPrimitiveEffect, type Effect, type EffectContext, type PrimitiveEffectProposal } from "../model/effects";
@@ -8,6 +8,7 @@ import { type Binding, type Bindings, type Frame, type GameState } from "../mode
 import { evalCondition, resolveAmount } from "../rules/conditions";
 import { executeInlineOperation, preparePrimitiveEffect, resolveEffectTargets } from "../rules/effects";
 import { openDecision } from "../rules/pending";
+import { updateEntersWith } from "../rules/replacement";
 import { beginReplacement } from "./replacement";
 
 export const resumeContinuation = (ctx: EffectContext, bindAs: string): Continuation => {
@@ -137,6 +138,8 @@ export function executeEffect(
             return { ok: true, kind: "step", result: executeForEachEffect(state, ctx, effect) };
         case "setBinding":
             return { ok: true, kind: "step", result: done(state, [], { bind: effect }) };
+        case "enterWith":
+            return { ok: true, kind: "step", result: executeEnterWithEffect(state, ctx, effect) };
         default:
             return assertNever(effect);
     }
@@ -236,6 +239,18 @@ function executeForEachEffect(state: GameState, ctx: EffectContext, effect: Extr
         pc: 0,
     }));
     return done(state, [], { enter: frames });
+}
+
+function executeEnterWithEffect(state: GameState, ctx: EffectContext, effect: OfKind<Effect, "enterWith">): StepResult {
+    const replacement = state.replacement;
+    const entering = replacement?.entering;
+    if (!replacement || !entering) return fail("enterWith can only be used while an object is entering the battlefield");
+
+    // Use the frame's bindings, so amounts chosen during asEnters resolve
+    const updated = updateEntersWith(state, { ...entering.event, bindings: ctx.bindings }, effect.changes, ctx);
+    if (!updated.ok) return updated;
+
+    return done({ ...state, replacement: { ...replacement, entering: { ...entering, event: updated.value } } }, []);
 }
 
 //#endregion

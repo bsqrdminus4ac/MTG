@@ -4,6 +4,8 @@ import {
     parseCost,
     YOU,
     type Ability,
+    type AbilityOfKind,
+    type AsEntersEffect,
     type BindingRef,
     type Condition,
     type CostComponent,
@@ -172,4 +174,29 @@ export const costsLess = (costOf: "spell" | "activated", amount: ManaCost | stri
     costOf,
     reduce: parseCost(amount),
     ...omitUndefined({ what, includeManaAbilities }),
+});
+
+export const payLifeOrEnterTapped = (amount: number): AsEntersEffect[] => {
+    const tapped: AsEntersEffect = { kind: "enterWith", changes: { tapped: true } };
+    return [
+        {
+            kind: "if",
+            condition: { kind: "canPayLife", amount },
+            then: [
+                { kind: "askYesNo", who: YOU, prompt: `Pay ${amount} life?`, bindAs: "paid" },
+                { kind: "if", condition: { kind: "flag", name: "paid" }, then: [{ kind: "payLife", amount }], else: [tapped] },
+            ],
+            else: [tapped],
+        },
+    ];
+};
+
+export const asThisEnters = (effects: AsEntersEffect[], fullText: string, replacementDescription: string): AbilityOfKind<"static"> => ({
+    kind: "static",
+    effect: {
+        affects: { kind: "self" },
+        modifications: [{ kind: "replace", when: { kind: "zoneChange", to: "battlefield" }, action: { kind: "asEnters", do: effects }, description: replacementDescription }],
+    },
+    activeZones: ["battlefield"],
+    text: fullText,
 });

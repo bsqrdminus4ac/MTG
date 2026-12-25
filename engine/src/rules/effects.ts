@@ -123,6 +123,12 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             if (affects.kind !== "target") return goodResult(propose(affects));
             return withTargets(state, ctx, affects.target, (targets) => goodResult(propose({ kind: "objects", ids: targets.flatMap((t) => (t.kind === "object" ? [t.id] : [])) })));
         }
+        case "payLife": {
+            const a = resolveAmount(state, ctx, effect.amount);
+            if (!a.ok) return a;
+            const proposed: PrimitiveEffectProposal = { kind: "proposed", event: { kind: "loseLife", amount: a.value, who: ctx.controller, source: ctx.sourceSnapshot, payingCost: true } };
+            return goodResult([proposed]);
+        }
         default:
             return assertNever(effect);
     }

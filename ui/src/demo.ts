@@ -23,6 +23,7 @@ import {
     manaBargain,
     medallion,
     mountain,
+    overgrownTomb,
     painfulPeak,
     pitchBolt,
     plains,
@@ -43,9 +44,9 @@ import {
 export const ALICE = playerId("Alice");
 export const BOB = playerId("Bob");
 
-/** Three repeats of a 7-card cycle. The last element is the top of the library, so the opening hand is one full cycle. */
+/** Three repeats of a 7-card cycle plus an Overgrown Tomb. The last card is the top of the library. */
 const CYCLE = [forest, bear, mountain, bolt, discardLife, drake, skeins];
-const deck = (): CardDefId[] => Array.from({ length: 3 }, () => CYCLE.map((c) => c.id)).flat();
+const deck = (): CardDefId[] => [...Array.from({ length: 3 }, () => CYCLE.map((c) => c.id)).flat(), overgrownTomb.id];
 
 function drawCardForGameStart(state: GameState, player: PlayerId): GameState {
     const event = proposeZoneChangeForDraw(state, { kind: "draw", player });
@@ -55,7 +56,7 @@ function drawCardForGameStart(state: GameState, player: PlayerId): GameState {
     return moveResult.state;
 }
 
-/** Two players, unshuffled 21-card decks, and a 7-card hand each. */
+/** Two players, unshuffled 22-card decks, and a 7-card hand each. */
 export function newDemoGame(): GameState {
     let state = createGame(ALL_DEFINITIONS, [
         { id: ALICE, deck: deck() },

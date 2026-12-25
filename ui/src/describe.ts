@@ -207,16 +207,8 @@ function describeReplacementAction(action: Extract<Modification, { kind: "replac
             return "prevent the event";
         case "changeDestination":
             return `change the destination to ${action.to}`;
-        case "enterWith": {
-            const changes: string[] = [];
-            if (action.changes.tapped) changes.push("tapped");
-            if (action.changes.counters) {
-                for (const [counter, amount] of Object.entries(action.changes.counters)) {
-                    changes.push(`with ${describeAmount(amount)} ${counter} counter${amount === 1 ? "" : "s"}`);
-                }
-            }
-            return changes.length > 0 ? `enter ${changes.join(" and ")}` : "enter unchanged";
-        }
+        case "asEnters":
+            return describeEffects(action.do);
         case "instead":
             return `do ${describeEffects(action.do)} instead`;
         case "modifyAmount":
@@ -338,6 +330,18 @@ export function describeEffect(e: Effect): string {
             const mana = e.mana.kind === "mana" ? `{${e.mana.type}}` : `$${e.mana.name}`;
             return `add ${describeAmount(e.amount)}× ${mana}`;
         }
+        case "payLife":
+            return `pay ${describeAmount(e.amount)} life`;
+        case "enterWith": {
+            const changes: string[] = [];
+            if (e.changes.tapped) changes.push("tapped");
+            if (e.changes.counters) {
+                for (const [counter, amount] of Object.entries(e.changes.counters)) {
+                    changes.push(`with ${describeAmount(amount)} ${counter} counter${amount === 1 ? "" : "s"}`);
+                }
+            }
+            return changes.length > 0 ? `enter ${changes.join(" and ")}` : "enter unchanged";
+        }
         case "applyContinuousEffect":
             return `apply effect: ${describeAppliedEffect(e.template)}`;
         case "choose":
@@ -402,6 +406,8 @@ function describeCondition(condition: Condition): string {
 
         case "compare":
             return `${describeAmount(condition.left)} ${condition.op} ${describeAmount(condition.right)}`;
+        case "canPayLife":
+            return `can pay ${describeAmount(condition.amount)} life`;
         case "not":
             return `not (${describeCondition(condition.of)})`;
         case "all":
@@ -866,10 +872,12 @@ export function describeEvent(state: GameState, e: GameEvent): string {
           return `${e.entryName} (stack entry #${e.id}) resolves`;
       case "stackEntryFizzles":
           return `${e.entryName} (stack entry #${e.id}) fizzles due to lack of targets`;
-      case "replacementApplied":
-          return `Replacement effect from ${e.sourceName} applies to ${describeProposedEvent(state, e.event)}: ${describeReplacementAction(e.replacement.action)}`;
+      case "replacementApplied": {
+          const actionDescription = e.replacement.description ?? describeReplacementAction(e.replacement.action);
+          return `Replacement effect from ${e.sourceName} applies to ${describeProposedEvent(state, e.event, e.objectName)}: "${actionDescription}"`;
+      }
       case "eventSkipped":
-          return `Replacement effect from ${e.sourceName} prevents ${describeProposedEvent(state, e.event)}`;
+          return `Replacement effect from ${e.sourceName} prevents ${describeProposedEvent(state, e.event, e.objectName)}`;
 
       // Attacks
       case "attackDeclared":
@@ -891,10 +899,10 @@ export function describeEvent(state: GameState, e: GameEvent): string {
   }
 }
 
-function describeProposedEvent(state: GameState, event: ProposedEvent): string {
+function describeProposedEvent(state: GameState, event: ProposedEvent, objectName?: string): string {
     switch (event.kind) {
         case "zoneChange":
-            return `${nameOf(state, event.object, true)} moving from ${event.from} to ${event.to}`;
+            return `${objectName ? `${objectName} (#${event.object})` : nameOf(state, event.object, true)} moving from ${event.from} to ${event.to}`;
         case "draw":
             return `${event.player} drawing a card`;
         case "damageObject":

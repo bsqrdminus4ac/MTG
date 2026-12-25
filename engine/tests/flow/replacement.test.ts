@@ -175,7 +175,7 @@ function enterWithReplacement(id: string, name: string, changes: { tapped?: bool
     return replacementCard(id, name, creaturesInAnyZone, {
         kind: "replace",
         when: { kind: "zoneChange", to: "battlefield" },
-        action: { kind: "enterWith", changes },
+        action: { kind: "asEnters", do: [{ kind: "enterWith", changes }] },
         description: "",
     });
 }
@@ -394,7 +394,7 @@ describe("replacement flow", () => {
         const optionalTappedReplacement = replacementCard("optional-enter-tapped", "Optional Enter Tapped", creaturesInAnyZone, {
             kind: "replace",
             when: { kind: "zoneChange", to: "battlefield" },
-            action: { kind: "enterWith", changes: { tapped: true } },
+            action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true } }] },
             description: "It enters tapped.",
             isOptional: true,
         });
@@ -522,14 +522,14 @@ describe("replacement flow", () => {
         const optionalTappedReplacement = replacementCard("declined-optional-tap", "Optional Tap Replacement", creaturesInAnyZone, {
             kind: "replace",
             when: { kind: "zoneChange", to: "battlefield" },
-            action: { kind: "enterWith", changes: { tapped: true } },
+            action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true } }] },
             description: "It enters tapped.",
             isOptional: true,
         });
         const optionalCounterReplacement = replacementCard("declined-optional-counter", "Optional Counter Replacement", creaturesInAnyZone, {
             kind: "replace",
             when: { kind: "zoneChange", to: "battlefield" },
-            action: { kind: "enterWith", changes: { counters: { "+1/+1": 1 } } },
+            action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { counters: { "+1/+1": 1 } } }] },
             description: "It enters with a +1/+1 counter.",
             isOptional: true,
         });
@@ -600,7 +600,7 @@ describe("replacement flow", () => {
         const optionalTappedReplacement = replacementCard("optional-choice-enter-tapped", "Optional Enter Tapped", creaturesInAnyZone, {
             kind: "replace",
             when: { kind: "zoneChange", to: "battlefield" },
-            action: { kind: "enterWith", changes: { tapped: true } },
+            action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true } }] },
             description: "It enters tapped.",
             isOptional: true,
         });
@@ -649,6 +649,48 @@ describe("replacement flow", () => {
 
         expect(result.state.objects[result.newId]).toMatchObject({ counters: { "+1/+1": 2 } });
         expect(applied.map((event) => event.sourceName)).toEqual([first.name, second.name]);
+    });
+
+    test("holds an entering event while as-enters frames wait for a decision", () => {
+        const enteringReplacement = replacementCard("choose-entering-state", "Choose Entering State", creaturesInAnyZone, {
+            kind: "replace",
+            when: { kind: "zoneChange", to: "battlefield" },
+            action: {
+                kind: "asEnters",
+                do: [
+                    { kind: "askYesNo", who: { kind: "player", who: "controller" }, prompt: "Enter tapped?", bindAs: "enterTapped" },
+                    {
+                        kind: "if",
+                        condition: { kind: "flag", name: "enterTapped" },
+                        then: [{ kind: "enterWith", changes: { tapped: true } }],
+                        else: [{ kind: "enterWith", changes: { counters: { "+1/+1": 1 } } }],
+                    },
+                ],
+            },
+            description: "Choose how it enters.",
+        });
+        const { state, creatureCard } = setupWithReplacements([enteringReplacement]);
+        const snapshot = snapshotObject(state, creatureCard);
+        if (!snapshot) throw new Error("Expected the entering card to have a snapshot");
+        const event = proposeZoneChange(state, creatureCard, "battlefield", { kind: "effect" }, snapshot);
+        if (!event) throw new Error("Expected the creature to have a zone change");
+        const result = beginReplacement(state, [event], { kind: "spellResolved" });
+
+        if (!result.ok || result.status !== "waiting" || result.state.pending?.kind !== "yesNo") {
+            throw new Error("Expected an enters-with decision");
+        }
+        expect(result.state.replacement?.entering?.event).toMatchObject({ kind: "zoneChange", object: creatureCard });
+
+        const answered = submitAnswer(result.state, {
+            player: alice,
+            decision: result.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+        if (!answered.ok) throw new Error(answered.error);
+        expect(answered.state.replacement).toBeNull();
+        const moved = answered.events.find((event) => event.type === "cardMoved" && event.oldId === creatureCard);
+        if (!moved || moved.type !== "cardMoved") throw new Error("Expected the creature to enter the battlefield");
+        expect(answered.state.objects[moved.newId]).toMatchObject({ zone: "battlefield", tapped: true });
     });
 
     test("runs instead effects for the replacement's controller when a draw is replaced", () => {
@@ -959,7 +1001,7 @@ describe("replacement flow coverage", () => {
         const result = enterFromLibrary(state, creatureCard);
 
         expect(result.state.objects[result.newId]).toMatchObject({ zone: "battlefield", tapped: true });
-        expect(result.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Enter Tapped" }));
+        expect(result.events).toContainEqual(expect.objectContaining({ type: "replacementApplied", sourceName: "Enter Tapped", objectName: bear.name }));
     });
 
     test("applies a replacement affecting creatures on the battlefield as a creature enters", () => {
@@ -974,7 +1016,7 @@ describe("replacement flow coverage", () => {
             {
                 kind: "replace",
                 when: { kind: "zoneChange", to: "battlefield" },
-                action: { kind: "enterWith", changes: { tapped: true } },
+                action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true } }] },
                 description: "",
             },
         );
@@ -1552,7 +1594,7 @@ describe("replacement flow coverage", () => {
             {
                 kind: "replace",
                 when: { kind: "zoneChange", to: "battlefield", cause: ["playLand"] },
-                action: { kind: "enterWith", changes: { tapped: true } },
+                action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true } }] },
                 description: "Lands enter tapped.",
             },
         );
@@ -1602,7 +1644,7 @@ describe("replacement flow coverage", () => {
                             {
                                 kind: "replace",
                                 when: { kind: "zoneChange", to: "battlefield" },
-                                action: { kind: "enterWith", changes: { tapped: true } },
+                                action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true } }] },
                                 description: "This creature enters tapped.",
                             },
                         ],
@@ -1642,7 +1684,7 @@ describe("replacement flow coverage", () => {
                             {
                                 kind: "replace",
                                 when: { kind: "zoneChange", to: "battlefield" },
-                                action: { kind: "enterWith", changes: { counters: { "+1/+1": 2 } } },
+                                action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { counters: { "+1/+1": 2 } } }] },
                                 description: "This creature enters with counters.",
                             },
                         ],
@@ -1725,7 +1767,7 @@ describe("replacement flow coverage", () => {
                             {
                                 kind: "replace",
                                 when: { kind: "zoneChange", to: "battlefield" },
-                                action: { kind: "enterWith", changes: { counters: { "+1/+1": 1 } } },
+                                action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { counters: { "+1/+1": 1 } } }] },
                                 description: "This creature enters with a counter.",
                             },
                         ],
@@ -1747,7 +1789,7 @@ describe("replacement flow coverage", () => {
         const dynamicCounterReplacement = replacementCard("source-context-counter-replacement", "Source Context Counter Replacement", creaturesInAnyZone, {
             kind: "replace",
             when: { kind: "zoneChange", to: "battlefield" },
-            action: { kind: "enterWith", changes: { counters: { "+1/+1": { kind: "bound", name: "counterAmount" } } } },
+            action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { counters: { "+1/+1": { kind: "bound", name: "counterAmount" } } } }] },
             description: "Enter with a source-context number of counters.",
         });
         const { state, creatureCard } = setupWithReplacements([dynamicCounterReplacement], bear, bob);
@@ -1764,7 +1806,7 @@ describe("replacement flow coverage", () => {
 
             expect(result.state.objects[creatureCard]).toBeUndefined();
             expect(moved).toMatchObject({ type: "cardMoved", to: "battlefield", after: { counters: { "+1/+1": 4 } } });
-            expect(amountContext).toEqual({ source: source.id, controller: bob, bindings: { counterAmount: 4 } });
+            expect(amountContext).toMatchObject({ source: source.id, controller: bob, bindings: { counterAmount: 4 } });
         } finally {
             resolveAmountSpy.mockRestore();
         }

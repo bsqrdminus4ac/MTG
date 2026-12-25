@@ -1,5 +1,5 @@
 import { fail, goodResult, isTrue, type Result } from "../core/result";
-import { assertNever, type OfKind } from "../core/util";
+import { assertNever, pushValue, type OfKind } from "../core/util";
 import { getAllAbilities } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import type { Effect } from "../model/effects";
@@ -172,9 +172,11 @@ export function applyReplacementToEvent(state: GameState, proposedEvent: Propose
     if (replacement.modification.kind !== "replace") {
         return fail("Invalid replacement to apply");
     }
-    const appliedReplacements = [...(proposedEvent.appliedReplacements ?? []), replacement.key];
-    const appliedEvent: GameEvent = { type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName };
-    const skipEvent: GameEvent = { type: "eventSkipped", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName };
+    const appliedReplacements = pushValue(proposedEvent.appliedReplacements, replacement.key);
+    const objectName = proposedEvent.kind === "zoneChange" ? zoneChangeSubjectSnapshot(state, proposedEvent)?.chars.name : undefined;
+    const eventDetails = objectName === undefined ? {} : { objectName };
+    const appliedEvent: GameEvent = { type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName, ...eventDetails };
+    const skipEvent: GameEvent = { type: "eventSkipped", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName, ...eventDetails };
 
     switch (replacement.modification.action.kind) {
         case "skip":
@@ -193,23 +195,12 @@ export function applyReplacementToEvent(state: GameState, proposedEvent: Propose
             const newEvent: ProposedEvent = { ...proposedEvent, to: replacement.modification.action.to, appliedReplacements };
             return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent: appliedEvent };
         }
-        case "enterWith": {
+        case "asEnters": {
             if (proposedEvent.kind !== "zoneChange") {
                 return fail("Enter with replacement can only be applied to zone change events");
             }
-            const updated = updateEntersWith(state, proposedEvent, replacement.modification.action.changes, {
-                source: replacement.source,
-                controller: replacement.controller,
-                bindings: proposedEvent.bindings ?? {},
-            });
-            if (!updated.ok) {
-                return updated;
-            }
-            const newEvent: ProposedEvent = {
-                ...updated.value,
-                appliedReplacements: [...(proposedEvent.appliedReplacements ?? []), replacement.key],
-            };
-            return { ok: true, kind: "replaced", now: [newEvent], then: [], replacement, systemEvent: appliedEvent };
+
+            return { ok: true, kind: "replaced", now: [proposedEvent], then: replacement.modification.action.do, replacement, systemEvent: appliedEvent };
         }
         case "instead": {
             return { ok: true, kind: "replaced", now: [], then: replacement.modification.action.do, replacement, systemEvent: appliedEvent };
@@ -233,7 +224,7 @@ export function applyReplacementToEvent(state: GameState, proposedEvent: Propose
     }
 }
 
-export function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, "zoneChange">, changes: EnterWithAction, scope: EvalScope): Result<ProposedEvent> {
+export function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, "zoneChange">, changes: EnterWithAction, scope: EvalScope): Result<OfKind<ProposedEvent, "zoneChange">> {
     if (event.to !== "battlefield") return goodResult(event);
     let counters: Record<string, number> = { ...event.enteringWith?.counters };
     const ctx: EvalScope = { ...scope, bindings: event.bindings ?? scope.bindings };

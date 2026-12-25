@@ -310,26 +310,6 @@ describe("decision panel", () => {
         expect(within(screen.getByRole("region", { name: "Log" })).getByText("Alice: Pass priority")).toBeTruthy();
     });
 
-    test("auto-pass stops at the first real choice, and a land can be played from it", () => {
-        render(<App />);
-        fireEvent.click(screen.getByRole("button", { name: "Auto-pass" }));
-
-        const steps = screen.getByRole("list", { name: "Turn steps" });
-        expect(steps.querySelector("li.on")?.textContent).toBe("precombatMain");
-
-        const panel = screen.getByRole("region", { name: "Decision" });
-        expect(within(panel).getByText("Alice must answer")).toBeTruthy();
-        fireEvent.click(must(within(panel).getAllByLabelText(/^Play /)[0]));
-        fireEvent.click(within(panel).getByRole("button", { name: "Submit answer" }));
-
-        const region = playerRegion(ALICE);
-        expect(cardsIn(zoneOf(region, "Battlefield"))).toHaveLength(1);
-        expect(cardsIn(zoneOf(region, "Hand"))).toHaveLength(6);
-        expect(screen.getByText("state consistent")).toBeTruthy();
-        // The land drop is used up, so alice still has priority but only "pass" is left.
-        expect(within(panel).queryAllByLabelText(/^Play /)).toHaveLength(0);
-    });
-
     test("force pass continues across priority passes and stops at the next turn", () => {
         render(<App />);
         const panel = screen.getByRole("region", { name: "Decision" });

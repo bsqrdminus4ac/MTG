@@ -1,5 +1,5 @@
 import { applySequentially, ask, done, fail, type ApplyResult } from "../core/result";
-import { assertNever, withEntry } from "../core/util";
+import { assertNever, pushValue, withEntry } from "../core/util";
 import { snapshotObject } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import { chooseOne, nullChoice, yesNo, type Choice, type ReplacementContinuation, type ResolvedAnswer } from "../model/decisions";
@@ -160,7 +160,7 @@ export function handleOptionalReplacementDecision(state: GameState, answer: bool
     } else {
         const declinedEvent = {
             ...currentEvent,
-            appliedReplacements: [...(currentEvent.appliedReplacements ?? []), replacementToApply.key],
+            appliedReplacements: pushValue(currentEvent.appliedReplacements, replacementToApply.key),
         };
         const resumedReplacement = { ...clearedReplacement, pending: [...clearedReplacement.pending, declinedEvent] };
         return finishReplacement(continueReplacement({ ...currentState, replacement: resumedReplacement }));
@@ -169,12 +169,30 @@ export function handleOptionalReplacementDecision(state: GameState, answer: bool
 
 export function handleReplacementResolutionDecision(state: GameState, bindAs: string, answer: ResolvedAnswer): ApplyResult {
     const replacement = state.replacement;
-    const currentFollowup = state.replacement?.followUps[0];
-    if (!replacement || !currentFollowup) return fail("No replacement effect is resolving");
+    if (!replacement) return fail("No replacement effect is resolving");
     let binding: Binding;
     if (answer.kind === "choose") binding = answer.chosen.map((c) => c.value);
     else if (answer.kind === "yesNo") binding = answer.value;
     else return fail("Unsupported answer for a resolution decision");
+
+    const entering = replacement.entering;
+    if (entering) {
+        const topFrame = entering.frames[entering.frames.length - 1];
+        if (!topFrame) return fail("No entering effect frame to bind decision to");
+        const advanced = [...entering.frames.slice(0, -1), { ...topFrame, pc: topFrame.pc + 1 }];
+        const nextReplacement: ReplacementInProgress = {
+            ...replacement,
+            entering: {
+                ...entering,
+                frames: advanced,
+                ctx: { ...entering.ctx, bindings: withEntry(entering.ctx.bindings, bindAs, binding) },
+            },
+        };
+        return finishReplacement(runEnteringReplacement({ ...state, replacement: nextReplacement }, nextReplacement));
+    }
+
+    const currentFollowup = replacement.followUps[0];
+    if (!currentFollowup) return fail("No replacement effect is resolving");
     const topFrame = currentFollowup.frames[currentFollowup.frames.length - 1];
     if (!topFrame) return fail("No effect frame to bind decision to");
     const advanced = [...currentFollowup.frames.slice(0, -1), { ...topFrame, pc: topFrame.pc + 1 }];
@@ -248,9 +266,43 @@ function applyReplacementResult(state: GameState, replacement: ReplacementInProg
             return continueReplacement(nextState);
         }
         case "replaced": {
+            if (result.replacement.modification.action.kind === "asEnters") {
+                const enteringEvent = result.now[0];
+                if (!enteringEvent || enteringEvent.kind !== "zoneChange") {
+                    return fail("Invalid event for enters-with replacement");
+                }
+                const sourceSnapshot = result.replacement.sourceSnapshot ?? snapshotObject(state, result.replacement.source);
+                if (!sourceSnapshot) {
+                    return fail("Unable to acquire a snapshot for the replacement effect source");
+                }
+                const applied = pushValue(event.appliedReplacements, result.replacement.key);
+                const ctx: EffectContext = {
+                    source: result.replacement.source,
+                    controller: result.replacement.controller,
+                    sourceDescription: `${sourceSnapshot.chars.name}'s replacement effect`,
+                    sourceSnapshot,
+                    targets: [],
+                    legalTargets: [],
+                    bindings: enteringEvent.bindings ?? {},
+                    resumeAs: "replacement",
+                    appliedReplacements: applied,
+                };
+                const updatedReplacement: ReplacementInProgress = {
+                    ...replacement,
+                    bufferedEvents: [...replacement.bufferedEvents, result.systemEvent],
+                    entering: {
+                        ctx,
+                        applied,
+                        frames: [{ effects: result.then, pc: 0 }],
+                        event: { ...enteringEvent, appliedReplacements: applied },
+                    },
+                };
+                return runEnteringReplacement({ ...state, replacement: updatedReplacement }, updatedReplacement);
+            }
+
             let updatedReplacement: ReplacementInProgress = {
                 ...replacement,
-                pending: [...replacement.pending, ...result.now.map((e) => ({ ...e, appliedReplacements: [...(e.appliedReplacements ?? []), result.replacement.key] }))],
+                pending: [...replacement.pending, ...result.now.map((e) => ({ ...e, appliedReplacements: pushValue(e.appliedReplacements, result.replacement.key) }))],
                 bufferedEvents: [...replacement.bufferedEvents, result.systemEvent],
             };
             if (result.then.length > 0) {
@@ -267,11 +319,11 @@ function applyReplacementResult(state: GameState, replacement: ReplacementInProg
                     legalTargets: [],
                     bindings: {},
                     resumeAs: "replacement",
-                    appliedReplacements: [...(event.appliedReplacements ?? []), result.replacement.key],
+                    appliedReplacements: pushValue(event.appliedReplacements, result.replacement.key),
                 };
                 updatedReplacement = {
                     ...updatedReplacement,
-                    followUps: [...updatedReplacement.followUps, { frames: [{ effects: result.then, pc: 0 }], applied: [...(event.appliedReplacements ?? []), result.replacement.key], ctx }],
+                    followUps: [...updatedReplacement.followUps, { frames: [{ effects: result.then, pc: 0 }], applied: pushValue(event.appliedReplacements, result.replacement.key), ctx }],
                 };
             }
             const nextState: GameState = { ...state, replacement: updatedReplacement };
@@ -319,4 +371,37 @@ export function runReplacementFollowups(state: GameState, replacement: Replaceme
         };
         return continueReplacement(currentState);
     }
+}
+
+function runEnteringReplacement(state: GameState, replacement: ReplacementInProgress): ReplacementResult {
+    const entering = replacement.entering;
+    if (!entering) return fail("No entering replacement is currently in progress");
+
+    const result = runFrames(state, entering.ctx, entering.frames, entering.ctx.bindings);
+    if (!result.ok) return result;
+
+    const currentReplacement = result.state.replacement;
+    const currentEntering = currentReplacement?.entering;
+    if (!currentReplacement || !currentEntering) return fail("Entering replacement state was lost while running its effects");
+
+    if (result.waiting) {
+        const saved: ReplacementInProgress = {
+            ...currentReplacement,
+            entering: {
+                ...currentEntering,
+                frames: result.frames,
+                ctx: { ...currentEntering.ctx, bindings: result.bindings ?? currentEntering.ctx.bindings },
+            },
+            bufferedEvents: [...currentReplacement.bufferedEvents, ...result.events],
+        };
+        return ask({ ...result.state, replacement: saved }, []);
+    }
+
+    const nextReplacement: ReplacementInProgress = {
+        ...currentReplacement,
+        pending: [...currentReplacement.pending, currentEntering.event],
+        bufferedEvents: [...currentReplacement.bufferedEvents, ...result.events],
+    };
+    delete nextReplacement.entering;
+    return continueReplacement({ ...result.state, replacement: nextReplacement });
 }

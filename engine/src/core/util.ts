@@ -54,3 +54,7 @@ export function addToMapArray<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 }
 
 export type OfKind<T extends { kind: string }, K extends T["kind"]> = Extract<T, { kind: K }>;
+
+export function pushValue<T>(arr: readonly T[] | undefined, value: T): T[] {
+    return [...(arr ?? []), value];
+}

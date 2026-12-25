@@ -110,7 +110,7 @@ describe("text describers", () => {
             describeModification({
                 kind: "replace",
                 when: { kind: "zoneChange", to: "battlefield" },
-                action: { kind: "enterWith", changes: { tapped: true, counters: { "+1/+1": 2 } } },
+                action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true, counters: { "+1/+1": 2 } } }] },
                 description: "",
             }),
         ).toBe("enter tapped and with 2 +1/+1 counters when a card would move to battlefield");
@@ -318,6 +318,23 @@ describe("text describers", () => {
                 sourceName: "Rest in Peace",
             }),
         ).toBe(`Replacement effect from Rest in Peace applies to Forest (#${forestObject.id}) moving from battlefield to graveyard: change the destination to exile`);
+
+        const staleObjectId = nextID<ObjectId>(state)[1];
+        expect(
+            describeEvent(state, {
+                type: "replacementApplied",
+                event: { kind: "zoneChange", object: staleObjectId, from: "hand", to: "battlefield", cause: { kind: "playLand" } },
+                replacement: {
+                    kind: "replace",
+                    when: { kind: "zoneChange", to: "battlefield" },
+                    action: { kind: "asEnters", do: [{ kind: "enterWith", changes: { tapped: true } }] },
+                    description: "You may pay 2 life. If you don't, this land enters tapped.",
+                },
+                source: forestObject.id,
+                sourceName: "Overgrown Tomb",
+                objectName: "Overgrown Tomb",
+            }),
+        ).toBe(`Replacement effect from Overgrown Tomb applies to Overgrown Tomb (#${staleObjectId}) moving from hand to battlefield: You may pay 2 life. If you don't, this land enters tapped.`);
 
         expect(
             describeEvent(state, {

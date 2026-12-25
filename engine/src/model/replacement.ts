@@ -2,7 +2,7 @@ import type { FlowResult } from "../core/result";
 import { type OfKind } from "../core/util";
 import { snapshotObject } from "./characteristics";
 import type { ReplacementContinuation } from "./decisions";
-import type { Amount, Effect } from "./effects";
+import type { Amount, AsEntersEffect, Effect } from "./effects";
 import type { ProposedEvent } from "./events";
 import type { ProposedEventPredicate } from "./predicates";
 import type { GameState, ObjectSnapshot } from "./state";
@@ -17,9 +17,9 @@ export type AmountOp = { op: "set"; value: number } | { op: "add"; value: number
 export type ReplacementAction =
     | { kind: "skip" }
     | { kind: "changeDestination"; to: Zone }
-    | { kind: "enterWith"; changes: EnterWithAction }
     | { kind: "instead"; do: Effect[] }
-    | { kind: "modifyAmount"; ops: AmountOp[] };
+    | { kind: "modifyAmount"; ops: AmountOp[] }
+    | { kind: "asEnters"; do: readonly AsEntersEffect[] };;
 
 export type ReplacementResult = FlowResult<{ resume: ReplacementContinuation }>;
 

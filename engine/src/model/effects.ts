@@ -1,10 +1,11 @@
-import { capitalize } from "../core/util";
+import { capitalize, type OfKind } from "../core/util";
 import type { Ability } from "./abilities";
 import type { AppliedEffect, ResolvedAppliedEffect } from "./continuous";
 import type { ProposedEvent } from "./events";
 import type { RulesModKey } from "./ids";
 import type { ManaType } from "./mana";
 import type { Comparison, ObjectPredicate, PlayerPredicate, Predicate, StackPredicate } from "./predicates";
+import type { EnterWithAction } from "./replacement";
 import type { Binding, EvalScope, ObjectSnapshot, Target } from "./state";
 import { DAMAGEABLE_TYPES, type PermanentType } from "./vocabulary";
 
@@ -63,7 +64,8 @@ export type PrimitiveEffect =
     | Readonly<{ kind: "destroy"; target: EffectTarget }>
     | Readonly<{ kind: "addMana"; mana: { kind: "mana"; type: ManaType } | BindingRef; amount: Amount }> // Eventually this should support adding multiple types in different amounts in a single event
     | Readonly<{ kind: "discard"; cards: BindingRef }>
-    | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>;
+    | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>
+    | Readonly<{ kind: "payLife"; amount: Amount }>;
 
 export type PrimitiveEffectOperation = Readonly<{ kind: "addMana"; mana: { type: ManaType; amount: number }[] }> | Readonly<{ kind: "applyContinuousEffect"; template: ResolvedAppliedEffect }>;
 
@@ -78,12 +80,21 @@ export const primitiveEffectKinds = {
     addMana: true,
     discard: true,
     applyContinuousEffect: true,
+    payLife: true,
 } satisfies Record<PrimitiveEffect["kind"], unknown>;
+
+export type EnterWithEffect = Readonly<{ kind: "enterWith"; changes: EnterWithAction }>;
+
+export type AsEntersEffect =
+    | Extract<Effect, { kind: "choose" | "askYesNo" }>
+    | EnterWithEffect
+    | Readonly<{ kind: "if"; condition: Condition; then: readonly AsEntersEffect[]; else?: readonly AsEntersEffect[] }>
+    | OfKind<PrimitiveEffect, "payLife">;
 
 // Internal, not for card authors
 type InternalEffect = Readonly<{ kind: "setBinding"; bindAs: string; value: Binding }>;
 
-export type Effect = ControlFlowEffect | PrimitiveEffect | InternalEffect;
+export type Effect = ControlFlowEffect | PrimitiveEffect | InternalEffect | EnterWithEffect;
 
 export const isPrimitiveEffect = (effect: Effect): effect is PrimitiveEffect => Object.hasOwn(primitiveEffectKinds, effect.kind);
 
@@ -103,7 +114,7 @@ export const mayDo = (who: EffectTarget, prompt: string, bindAs: string, then: r
 
 export const YOU: EffectTarget = { kind: "player", who: "controller" };
 
-type ConditionLeaf = { kind: "flag"; name: string } | { kind: "compare"; left: Amount; op: Comparison; right: Amount };
+type ConditionLeaf = { kind: "flag"; name: string } | { kind: "compare"; left: Amount; op: Comparison; right: Amount } | { kind: "canPayLife"; amount: Amount };
 
 export type Condition = Predicate<ConditionLeaf>;
 

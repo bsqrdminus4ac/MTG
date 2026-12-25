@@ -35,6 +35,11 @@ export function evalCondition(state: GameState, scope: EvalScope, c: Condition):
             }
             return goodResult(c.kind === "all" ? values.every(Boolean) : values.some(Boolean));
         }
+        case "canPayLife": {
+            const a = resolveAmount(state, scope, c.amount);
+            if (!a.ok) return a;
+            return goodResult((state.players[scope.controller]?.life ?? 0) >= a.value);
+        }
         default:
             return assertNever(c);
     }

@@ -1,3 +1,4 @@
+import type { OfKind } from "../core/util";
 import type { AbilityOfKind } from "./abilities";
 import type { CardDefinition, Characteristics } from "./cardDefinition";
 import type { ContinuousEffect, ReplacementData } from "./continuous";
@@ -203,15 +204,22 @@ export interface PlacingTriggersInProgress {
     };
 }
 
+export interface EffectRun {
+    readonly ctx: EffectContext; // answers accumulate in ctx.bindings
+    readonly applied: readonly RulesModKey[];
+    readonly frames: readonly Frame[];
+}
+
+export interface EnteringInProgress extends EffectRun {
+    readonly event: OfKind<ProposedEvent, "zoneChange">; // held out of pending until the frames finish
+}
+
 export interface ReplacementInProgress {
     replacementBatchId: ReplacementBatchId;
     pending: readonly ProposedEvent[]; // still being checked; each has appliedReplacements
     ready: readonly ProposedEvent[]; // final, waiting to be performed together
-    followUps: readonly {
-        ctx: EffectContext; // includes bindings from the replaced event
-        applied: readonly RulesModKey[];
-        frames: readonly Frame[];
-    }[];
+    followUps: readonly EffectRun[];
+    entering?: EnteringInProgress;
     currentChoiceEvent?: ProposedEvent;
     currentChoices?: readonly ReplacementData[];
     resume: ReplacementContinuation;

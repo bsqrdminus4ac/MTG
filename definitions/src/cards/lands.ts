@@ -1,5 +1,5 @@
 import type { CardDefinition } from "@mtg/engine";
-import { tapForMana, tapThis } from "../builders/abilities";
+import { asThisEnters, payLifeOrEnterTapped, tapForMana, tapThis } from "../builders/abilities";
 import { land } from "../builders/defineCard";
 
 export const plains = land({
@@ -32,7 +32,7 @@ export const mountain = land({
 
 export const forest = land({
     name: "Forest",
-    subtypes: ["Forest"],
+    subtypes: ["forest"],
     abilities: [tapForMana("G")],
     isBasic: true,
 });
@@ -94,4 +94,14 @@ export const confluence = land({
     ],
 });
 
-export const LANDS: readonly CardDefinition[] = [plains, island, swamp, mountain, forest, grove, confluence];
+export const overgrownTomb = land({
+    name: "Overgrown Tomb",
+    subtypes: ["swamp", "forest"],
+    abilities: [
+        tapForMana("B"),
+        tapForMana("G"),
+        asThisEnters(payLifeOrEnterTapped(2), "As this land enters, you may pay 2 life. If you don't, it enters tapped.", "You may pay 2 life. If you don't, this land enters tapped."),
+    ],
+});
+
+export const LANDS: readonly CardDefinition[] = [plains, island, swamp, mountain, forest, grove, confluence, overgrownTomb];

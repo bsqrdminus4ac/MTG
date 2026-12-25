@@ -59,8 +59,8 @@ type CombatEvent =
     | Readonly<{ type: "blocksCancelled"; player: PlayerId }>;
 
 type RulesEvent =
-    | Readonly<{ type: "replacementApplied"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string }>
-    | Readonly<{ type: "eventSkipped"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string }>
+    | Readonly<{ type: "replacementApplied"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string; objectName?: string }>
+    | Readonly<{ type: "eventSkipped"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string; objectName?: string }>
     | Readonly<{ type: "stackEntryFizzles"; id: StackId; entryName: string; reason: "lackOfTargets" | "interveningIf" }>;
 
 
