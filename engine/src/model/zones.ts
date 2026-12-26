@@ -125,7 +125,7 @@ function handleContinuousEffectsOnMove(state: GameState, oldId: ObjectId, from: 
         const expired: ContinuousEffect[] = [];
         const remaining: ContinuousEffect[] = [];
         for (const effect of state.continuousEffects) {
-            if (effect.source === oldId && effect.duration === "whileSourceOnBattlefield") {
+            if (effect.sourceSnapshot.id === oldId && effect.duration === "whileSourceOnBattlefield") {
                 expired.push(effect);
                 continue;
             }
@@ -176,5 +176,7 @@ function makeExtraStateUpdates(state: GameState, player: PlayerId, cause: ZoneCh
 
 export function previewEntering(state: GameState, event: OfKind<ProposedEvent, "zoneChange">): ObjectSnapshot | undefined {
     const dryRun = moveObject(state, event.object, "battlefield", event.cause, event.source, event.enteringWith);
-    return dryRun?.enteredBattlefieldSnapshot;
+    const preview = dryRun?.enteredBattlefieldSnapshot;
+    // "What event.object would look like on the battlefield". The dry-run id never exists in real state.
+    return preview && { ...preview, id: event.object };
 }

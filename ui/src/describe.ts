@@ -283,7 +283,7 @@ export function describeContinuousEffect(state: GameState, e: ContinuousEffect):
           : e.affects.kind === "matchingObjects"
             ? describeObjectPredicate(e.affects.filter)
             : describePlayerPredicate(e.affects.filter);
-  return `${describeModifications(e.modifications)} on ${who} — from ${e.sourceName} (timestamp ${e.timestamp}, ${describeDuration(e.duration)})`;
+  return `${describeModifications(e.modifications)} on ${who} — from ${e.sourceSnapshot.chars.name} (timestamp ${e.timestamp}, ${describeDuration(e.duration)})`;
 }
 
 function describeEffectTarget(t: EffectTarget): string {
@@ -873,7 +873,7 @@ export function describeEvent(state: GameState, e: GameEvent): string {
       case "stackEntryFizzles":
           return `${e.entryName} (stack entry #${e.id}) fizzles due to lack of targets`;
       case "replacementApplied": {
-          const actionDescription = e.replacement.description ?? describeReplacementAction(e.replacement.action);
+          const actionDescription = e.replacement.description.trim() || describeReplacementAction(e.replacement.action);
           return `Replacement effect from ${e.sourceName} applies to ${describeProposedEvent(state, e.event, e.objectName)}: "${actionDescription}"`;
       }
       case "eventSkipped":

@@ -115,19 +115,17 @@ export type ResolvedAppliedEffect = Omit<AppliedEffect, "affects"> & { affects: 
 /** A live effect in the game, tied to its source and a timestamp. */
 export interface ContinuousEffect {
     readonly id: EffectId;
-    readonly source: ObjectId;
     readonly controller: PlayerId;
     readonly timestamp: Timestamp;
     readonly affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | ObjectMatch | PlayerMatch;
     readonly modifications: Modification[];
     readonly duration: Duration;
-    readonly sourceName: string;
+    readonly sourceSnapshot: ObjectSnapshot;
 }
 
 export type RulesModData = Readonly<{
     key: RulesModKey;
-    source: ObjectId;
-    sourceName: string;
+    sourceSnapshot: ObjectSnapshot;
     controller: PlayerId;
     affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
     modification: RulesModification;
@@ -138,5 +136,4 @@ export type RulesModData = Readonly<{
 
 export type ReplacementData = Omit<RulesModData, "modification"> & {
     readonly modification: ReplacementModification;
-    readonly sourceSnapshot: ObjectSnapshot;
 };

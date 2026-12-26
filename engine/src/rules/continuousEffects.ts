@@ -31,16 +31,13 @@ export function addContinuousEffect(state: GameState, ctx: EffectContext, effect
         const [effectState, lockedId] = nextID<EffectId>(currentState);
         currentState = effectState;
         const lockedEffect: ContinuousEffect = {
-            ...{
-                id: lockedId,
-                source: ctx.source,
-                controller: ctx.controller,
-                affects,
-                modifications: lockedMods,
-                duration: effect.duration,
-                timestamp,
-                sourceName: ctx.sourceSnapshot.chars.name,
-            },
+            id: lockedId,
+            sourceSnapshot: ctx.sourceSnapshot,
+            controller: ctx.controller,
+            affects,
+            modifications: lockedMods,
+            duration: effect.duration,
+            timestamp,
         };
         currentState = { ...currentState, continuousEffects: [...currentState.continuousEffects, lockedEffect] };
         out.push({ type: "continuousEffectCreated", effect: lockedEffect });
@@ -49,16 +46,13 @@ export function addContinuousEffect(state: GameState, ctx: EffectContext, effect
         const [effectState, rulesId] = nextID<EffectId>(currentState);
         currentState = effectState;
         const rulesEffect: ContinuousEffect = {
-            ...{
-                id: rulesId,
-                source: ctx.source,
-                controller: ctx.controller,
-                affects: effect.affects,
-                modifications: rulesMods,
-                duration: effect.duration,
-                timestamp,
-                sourceName: ctx.sourceSnapshot.chars.name,
-            },
+            id: rulesId,
+            sourceSnapshot: ctx.sourceSnapshot,
+            controller: ctx.controller,
+            affects: effect.affects,
+            modifications: rulesMods,
+            duration: effect.duration,
+            timestamp,
         };
         currentState = { ...currentState, continuousEffects: [...currentState.continuousEffects, rulesEffect] };
         out.push({ type: "continuousEffectCreated", effect: rulesEffect });

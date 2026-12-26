@@ -1,4 +1,4 @@
-import { fail, isTrue, type ApplyResult } from "../core/result";
+import { ask, fail, isTrue, type ApplyResult } from "../core/result";
 import { withEntry } from "../core/util";
 import { getCharacteristics, isPermanentType, snapshotObject } from "../model/characteristics";
 import type { ResolvedAnswer } from "../model/decisions";
@@ -122,7 +122,6 @@ export function finishResolution(state: GameState, events: readonly GameEvent[])
     if (resolving.entry.kind === "spell" && currentState.objects[resolving.entry.source]?.zone === "stack") {
         const chars = getCharacteristics(currentState, resolving.entry.source);
         if (!chars) return fail("Unable to identify characteristics of resolving spell");
-        out.push();
         const dest: Zone = chars.types.some((t) => isPermanentType(t)) ? "battlefield" : "graveyard";
         const moveResult = performZoneChange(
             currentState,
@@ -131,9 +130,12 @@ export function finishResolution(state: GameState, events: readonly GameEvent[])
             [{ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) }],
             "Unable to move spell off stack on resolution",
         );
-        if (!moveResult.ok || moveResult.status === "waiting") return moveResult;
-        currentState = moveResult.state;
+        if (!moveResult.ok) return moveResult;
         out.push(...moveResult.events);
+        if (moveResult.status === "waiting") {
+            return ask(moveResult.state, out);
+        }
+        currentState = moveResult.state;
     } else if (resolving.entry.kind === "ability") {
         out.push({ type: "stackEntryResolved", id: resolving.entry.id, entryName: getEntryName(state, resolving.entry) });
     }

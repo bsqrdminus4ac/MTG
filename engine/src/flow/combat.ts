@@ -58,7 +58,7 @@ export function applyAttackSelectionDecision(state: GameState, selection: readon
     if (state.turn.step !== "declareAttackers") return fail("Attackers can only be selected during the declare attackers step");
     if (!state.combat) return fail("Can't select attackers before combat has started");
     if (selection.length === 0) {
-        return ok({ ...state, combat: null }, []);
+        return givePriorityToActivePlayer({ ...state, combat: null }, []);
     }
     const attackers: Record<ObjectId, CombatInfo> = {};
     for (const choice of selection) {
@@ -78,7 +78,7 @@ export function applyAttackSelectionDecision(state: GameState, selection: readon
                   };
     }
     if (Object.keys(attackers).length === 0) {
-        return ok({ ...state, combat: null }, []);
+        return givePriorityToActivePlayer({ ...state, combat: null }, []);
     }
     return chooseAttackTargets({ ...state, combat: { ...state.combat, attackers } });
 }

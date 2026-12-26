@@ -239,13 +239,12 @@ describe("zones", () => {
             continuousEffects: [
                 {
                     id: 900 as EffectId,
-                    source: moved.newId,
+                    sourceSnapshot: moved.enteredBattlefieldSnapshot!,
                     controller: ALICE,
                     timestamp: 901 as Timestamp,
                     affects: { kind: "objects", ids: [moved.newId] },
                     modifications: [{ kind: "modifyPT", power: 1, toughness: 1 }],
                     duration: "untilEndOfTurn",
-                    sourceName: "Wind Drake",
                 },
             ],
         };

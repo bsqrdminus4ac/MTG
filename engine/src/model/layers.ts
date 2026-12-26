@@ -136,8 +136,8 @@ function getEffectsForLayer(state: GameState, cache: CacheInfo, layer: Layer): M
             return {
                 key: storedKey(effect.id),
                 layer,
-                source: effect.source,
-                sourceName: effect.sourceName,
+                source: effect.sourceSnapshot.id,
+                sourceName: effect.sourceSnapshot.chars.name,
                 controller: effect.controller,
                 timestamp: effect.timestamp,
                 affects: effect.affects,

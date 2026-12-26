@@ -1,6 +1,5 @@
 import { applySequentially, ask, done, fail, type ApplyResult } from "../core/result";
 import { assertNever, pushValue, withEntry } from "../core/util";
-import { snapshotObject } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import { chooseOne, nullChoice, yesNo, type Choice, type ReplacementContinuation, type ResolvedAnswer } from "../model/decisions";
 import type { EffectContext } from "../model/effects";
@@ -96,7 +95,7 @@ export function continueReplacement(state: GameState): ReplacementResult {
                 id,
                 player: result.player,
                 prompt: `Select the replacement effect to apply to this ${nextEvent.kind} event`,
-                options: result.options.map((mod) => nullChoice(mod.key, `Replacement effect of ${mod.sourceName} (#${mod.source}): ${mod.modification.description}`)),
+                options: result.options.map((mod) => nullChoice(mod.key, `Replacement effect of ${mod.sourceSnapshot.chars.name} (#${mod.sourceSnapshot.id}): ${mod.modification.description}`)),
                 then: { kind: "chooseReplacementEffect" },
             }),
         );
@@ -271,16 +270,12 @@ function applyReplacementResult(state: GameState, replacement: ReplacementInProg
                 if (!enteringEvent || enteringEvent.kind !== "zoneChange") {
                     return fail("Invalid event for enters-with replacement");
                 }
-                const sourceSnapshot = result.replacement.sourceSnapshot ?? snapshotObject(state, result.replacement.source);
-                if (!sourceSnapshot) {
-                    return fail("Unable to acquire a snapshot for the replacement effect source");
-                }
                 const applied = pushValue(event.appliedReplacements, result.replacement.key);
                 const ctx: EffectContext = {
-                    source: result.replacement.source,
+                    source: result.replacement.sourceSnapshot.id,
                     controller: result.replacement.controller,
-                    sourceDescription: `${sourceSnapshot.chars.name}'s replacement effect`,
-                    sourceSnapshot,
+                    sourceDescription: `${result.replacement.sourceSnapshot.chars.name}'s replacement effect`,
+                    sourceSnapshot: result.replacement.sourceSnapshot,
                     targets: [],
                     legalTargets: [],
                     bindings: enteringEvent.bindings ?? {},
@@ -306,15 +301,11 @@ function applyReplacementResult(state: GameState, replacement: ReplacementInProg
                 bufferedEvents: [...replacement.bufferedEvents, result.systemEvent],
             };
             if (result.then.length > 0) {
-                const sourceSnapshot = result.replacement.sourceSnapshot ?? snapshotObject(state, result.replacement.source);
-                if (!sourceSnapshot) {
-                    return fail("Unable to acquire a snapshot for the replacement effect source");
-                }
                 const ctx: EffectContext = {
-                    source: result.replacement.source,
+                    source: result.replacement.sourceSnapshot.id,
                     controller: result.replacement.controller,
-                    sourceDescription: `${sourceSnapshot.chars.name}'s replacement effect`,
-                    sourceSnapshot,
+                    sourceDescription: `${result.replacement.sourceSnapshot.chars.name}'s replacement effect`,
+                    sourceSnapshot: result.replacement.sourceSnapshot,
                     targets: [],
                     legalTargets: [],
                     bindings: {},

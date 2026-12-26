@@ -1,5 +1,5 @@
 import { bolt, forest, gloriousAnthem, grove, skeins, wingSplicer } from "@mtg/definitions";
-import { abilityText, getCharacteristics, nextID, type EffectId, type GameState, type ObjectId } from "@mtg/engine";
+import { abilityText, getCharacteristics, nextID, snapshotObject, type ContinuousEffect, type EffectId, type GameState, type ObjectId } from "@mtg/engine";
 import { describe, expect, test } from "vitest";
 import { ALICE, newDemoGame } from "./demo";
 import {
@@ -274,16 +274,17 @@ describe("text describers", () => {
         const state = newDemoGame();
         const source = Object.values(state.objects).find((object) => object.definitionId === forest.id);
         if (!source) throw new Error("Expected a Forest in the demo game");
+        const snap = snapshotObject(state, source.id);
+        if (!snap) throw new Error("Unable to snapshot forest");
         const [, effectId] = nextID<EffectId>(state);
-        const effect = {
+        const effect: ContinuousEffect = {
             id: effectId,
-            source: source.id,
+            sourceSnapshot: snap,
             controller: source.controller,
             timestamp: source.timestamp,
             affects: { kind: "matchingObjects" as const, filter: { kind: "hasType" as const, type: "Creature" as const } },
             modifications: [{ kind: "modifyPT" as const, power: 3, toughness: 3 }],
             duration: "untilEndOfTurn" as const,
-            sourceName: "Forest",
         };
         expect(
             describeEvent(state, {
@@ -317,7 +318,7 @@ describe("text describers", () => {
                 source: forestObject.id,
                 sourceName: "Rest in Peace",
             }),
-        ).toBe(`Replacement effect from Rest in Peace applies to Forest (#${forestObject.id}) moving from battlefield to graveyard: change the destination to exile`);
+        ).toBe(`Replacement effect from Rest in Peace applies to Forest (#${forestObject.id}) moving from battlefield to graveyard: "change the destination to exile"`);
 
         const staleObjectId = nextID<ObjectId>(state)[1];
         expect(
@@ -334,7 +335,7 @@ describe("text describers", () => {
                 sourceName: "Overgrown Tomb",
                 objectName: "Overgrown Tomb",
             }),
-        ).toBe(`Replacement effect from Overgrown Tomb applies to Overgrown Tomb (#${staleObjectId}) moving from hand to battlefield: You may pay 2 life. If you don't, this land enters tapped.`);
+        ).toBe(`Replacement effect from Overgrown Tomb applies to Overgrown Tomb (#${staleObjectId}) moving from hand to battlefield: "You may pay 2 life. If you don't, this land enters tapped."`);
 
         expect(
             describeEvent(state, {
@@ -378,7 +379,7 @@ describe("text describers", () => {
                 source: forestObject.id,
                 sourceName: "Bolt",
             }),
-        ).toBe(`Replacement effect from Bolt applies to Forest (#${forestObject.id}) dealing 3 damage to Forest (#${forestObject.id}): prevent the event`);
+        ).toBe(`Replacement effect from Bolt applies to Forest (#${forestObject.id}) dealing 3 damage to Forest (#${forestObject.id}): "prevent the event"`);
 
         expect(
             describeEvent(state, {
@@ -393,7 +394,7 @@ describe("text describers", () => {
                 source: forestObject.id,
                 sourceName: "Damage Replacement",
             }),
-        ).toBe(`Replacement effect from Damage Replacement applies to Forest (#${forestObject.id}) dealing 2 damage to Alice as combat damage: prevent the event`);
+        ).toBe(`Replacement effect from Damage Replacement applies to Forest (#${forestObject.id}) dealing 2 damage to Alice as combat damage: "prevent the event"`);
 
         expect(
             describeEvent(state, {
@@ -408,7 +409,7 @@ describe("text describers", () => {
                 source: forestObject.id,
                 sourceName: "Life Replacement",
             }),
-        ).toBe(`Replacement effect from Life Replacement applies to Alice gaining 4 life from Forest (#${forestObject.id}): prevent the event`);
+        ).toBe(`Replacement effect from Life Replacement applies to Alice gaining 4 life from Forest (#${forestObject.id}): "prevent the event"`);
 
         expect(
             describeEvent(state, {
@@ -423,7 +424,7 @@ describe("text describers", () => {
                 source: forestObject.id,
                 sourceName: "Life Loss Replacement",
             }),
-        ).toBe("Replacement effect from Life Loss Replacement applies to Alice losing 1 life: prevent the event");
+        ).toBe("Replacement effect from Life Loss Replacement applies to Alice losing 1 life: \"prevent the event\"");
     });
 
     test("ability text is read from the authored text", () => {
@@ -559,6 +560,8 @@ describe("ability references", () => {
         const game = newDemoGame();
         const source = Object.values(game.objects).find((object) => object.definitionId === forest.id)?.id;
         if (source === undefined) throw new Error("Expected a Forest in the game");
+        const snap = snapshotObject(game, source);
+        if (!snap) throw new Error("Unable to snapshot forest");
         const [withNextId, effectId] = nextID<EffectId>(game);
         const state: GameState = {
             ...withNextId,
@@ -566,7 +569,7 @@ describe("ability references", () => {
                 ...game.continuousEffects,
                 {
                     id: effectId,
-                    source,
+                    sourceSnapshot: snap,
                     controller: ALICE,
                     timestamp: game.objects[source]!.timestamp,
                     affects: { kind: "objects", ids: [source] },
@@ -587,7 +590,6 @@ describe("ability references", () => {
                         },
                     ],
                     duration: "permanent",
-                    sourceName: "Forest",
                 },
             ],
         };

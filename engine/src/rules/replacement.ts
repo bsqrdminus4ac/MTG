@@ -44,14 +44,12 @@ export function replacementsAffectingEvent(state: GameState, event: ProposedEven
                     if (!snapshot) continue;
                     allSelf.push({
                         key: rulesModRefKey(objId, ability.ref, i),
-                        source: objId,
-                        sourceName: snapshot.chars.name,
+                        sourceSnapshot: snapshot,
                         controller: snapshot.controller,
                         affects: ability.ability.effect.affects,
                         modification,
                         modIndex: i,
                         timestamp: snapshot.timestamp,
-                        sourceSnapshot: snapshot,
                     });
                 }
             }
@@ -60,7 +58,7 @@ export function replacementsAffectingEvent(state: GameState, event: ProposedEven
         // Keyword replacements such as indestructible are also self-replacements, but are stored among active rules modifications.
         const selfReplacementKeys = new Set(allSelf.map((replacement) => replacement.key));
         for (const replacement of allStatic) {
-            if (replacement.affects.kind === "self" && replacement.source === objId && !selfReplacementKeys.has(replacement.key)) {
+            if (replacement.affects.kind === "self" && replacement.sourceSnapshot.id === objId && !selfReplacementKeys.has(replacement.key)) {
                 allSelf.push(replacement);
             }
         }
@@ -74,7 +72,7 @@ export function replacementsAffectingEvent(state: GameState, event: ProposedEven
             (affectedId.kind === "object" && rulesModAffectsObject(state, affectedId.id, modData, enteringSnapshot)) ||
             (affectedId.kind === "player" && rulesModAffectsPlayer(state, affectedId.id, modData))
         ) {
-            const scope = { source: modData.source, controller: modData.controller, bindings: {} };
+            const scope = { source: modData.sourceSnapshot.id, controller: modData.controller, bindings: {} };
             if (isTrue(evalProposedEventPredicate(state, scope, event, modData.modification.when))) {
                 return true;
             }
@@ -175,8 +173,22 @@ export function applyReplacementToEvent(state: GameState, proposedEvent: Propose
     const appliedReplacements = pushValue(proposedEvent.appliedReplacements, replacement.key);
     const objectName = proposedEvent.kind === "zoneChange" ? zoneChangeSubjectSnapshot(state, proposedEvent)?.chars.name : undefined;
     const eventDetails = objectName === undefined ? {} : { objectName };
-    const appliedEvent: GameEvent = { type: "replacementApplied", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName, ...eventDetails };
-    const skipEvent: GameEvent = { type: "eventSkipped", event: proposedEvent, replacement: replacement.modification, source: replacement.source, sourceName: replacement.sourceName, ...eventDetails };
+    const appliedEvent: GameEvent = {
+        type: "replacementApplied",
+        event: proposedEvent,
+        replacement: replacement.modification,
+        source: replacement.sourceSnapshot.id,
+        sourceName: replacement.sourceSnapshot.chars.name,
+        ...eventDetails,
+    };
+    const skipEvent: GameEvent = {
+        type: "eventSkipped",
+        event: proposedEvent,
+        replacement: replacement.modification,
+        source: replacement.sourceSnapshot.id,
+        sourceName: replacement.sourceSnapshot.chars.name,
+        ...eventDetails,
+    };
 
     switch (replacement.modification.action.kind) {
         case "skip":

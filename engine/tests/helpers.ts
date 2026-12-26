@@ -1,4 +1,4 @@
-import { type ContinuousEffect, type Duration, type EffectId, type GameState, type Modification, nextID, type ObjectId, type ObjectMatch, type PlayerId, type Timestamp } from "../src";
+import { nextID, snapshotObject, type ContinuousEffect, type Duration, type EffectId, type GameState, type Modification, type ObjectId, type ObjectMatch, type PlayerId, type Timestamp } from "../src";
 import { withEntry } from "../src/core/util";
 import type { CardDefinition } from "../src/model/cardDefinition";
 import type { GameEvent, ZoneChangeCause } from "../src/model/events";
@@ -42,17 +42,18 @@ export function makeContinuousEffect(
 ): [nextState: GameState, effect: ContinuousEffect] {
     const [timeState, timestamp] = nextID<Timestamp>(state);
     const [effectState, effectId] = nextID<EffectId>(timeState);
+    const sourceSnapshot = snapshotObject(state, overrides.source);
+    if (!sourceSnapshot) throw new Error(`Missing source object #${overrides.source}`);
     return [
         effectState,
         {
             id: effectId,
             timestamp,
             controller: overrides.controller,
-            source: overrides.source,
+            sourceSnapshot,
             affects: overrides.affects,
             duration: overrides.duration,
             modifications: [overrides.modification],
-            sourceName: overrides.sourceName,
         },
     ];
 }

@@ -58,7 +58,8 @@ function liveWatchers(state: GameState): Partial<Record<TriggerEvent, ObjectSnap
             if (ability.kind !== "triggered") continue;
             if (ability.isManaAbility) continue; // TODO: triggered mana abilities (CR 605.1b) resolve inline, see finishManaAbilityResolution
             if (!ability.triggerableZones.includes(obj.zone)) continue;
-            (watchers[ability.trigger.event] ??= []).push(snap);
+            const list = (watchers[ability.trigger.event] ??= []);
+            if (list.at(-1)?.id !== snap.id) list.push(snap);
         }
     }
     return watchers;

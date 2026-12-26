@@ -8,8 +8,9 @@ import { type GameState, nextPlayer } from "../model/state";
 import { STEPS, type Step } from "../model/vocabulary";
 import { expireEffects } from "../rules/continuousEffects";
 import { openDecision } from "../rules/pending";
+import { detectTriggers } from "../rules/triggers";
 import { beginCombat, beginDeclareBlockers, startCombatDamage } from "./combat";
-import { givePriorityToActivePlayer } from "./priority";
+import { grantPriority } from "./priority";
 import { performCardDraw, performZoneChange } from "./replacement";
 
 export const MAX_HAND_SIZE = 7;
@@ -17,6 +18,7 @@ export const MAX_HAND_SIZE = 7;
 export function advanceStep(state: GameState, events: readonly GameEvent[]): ApplyResult {
     let next = state;
     const out: GameEvent[] = [...events];
+    let checkedEvents = 0;
 
     // Keep going until we land on a step where players receive priority.
     for (let guard = 0; guard < STEPS.length + 1; guard++) {
@@ -33,7 +35,13 @@ export function advanceStep(state: GameState, events: readonly GameEvent[]): App
         }
 
         next = { ...next, turn: { number, activePlayer, step }, pending: null };
+        if ((step === "declareBlockers" || step === "combatDamage") && !next.combat) continue;
+
         out.push({ type: "stepStarted", step, activePlayer });
+        const detected = detectTriggers(next, out.slice(checkedEvents));
+        if (!detected.ok) return detected;
+        next = detected.state;
+        checkedEvents = out.length;
 
         const result = onEnterStep(next, step, wrapped);
         if (!result.ok) return result;
@@ -55,24 +63,18 @@ export function advanceStep(state: GameState, events: readonly GameEvent[]): App
                 next = result.state;
             }
         } else if (step === "declareBlockers") {
-            if (!next.combat) {
-                continue; // Skip declare blockers step if no attackers are declared
-            }
             const result = beginDeclareBlockers(next);
             if (!result.ok) return result;
+            out.push(...result.events);
             if (result.state.pending) {
                 return ok(result.state, out);
             } else {
                 next = result.state;
             }
         } else if (step === "combatDamage") {
-            if (!next.combat) {
-                continue; // Skip combat damage step if no attackers are declared
-            }
             const result = startCombatDamage(next);
             if (!result.ok) return result;
             out.push(...result.events);
-
             if (result.state.pending) {
                 return ok(result.state, out);
             } else {
@@ -83,7 +85,7 @@ export function advanceStep(state: GameState, events: readonly GameEvent[]): App
             if (excess > 0) return ok(askDiscard(next, excess), out); // pauses until answered
         }
 
-        if (stepGrantsPriority(step)) return givePriorityToActivePlayer(next, out);
+        if (stepGrantsPriority(step)) return grantPriority(next, out, next.turn.activePlayer, 0, checkedEvents);
     }
     return fail("Could not find the next step with priority");
 }
