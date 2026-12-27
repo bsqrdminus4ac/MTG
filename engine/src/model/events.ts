@@ -1,3 +1,4 @@
+import type { DelayedTrigger } from "./abilities";
 import type { ContinuousEffect } from "./continuous";
 import { type ObjectId, type PlayerId, type RulesModKey, type StackId } from "./ids";
 import type { ManaType } from "./mana";
@@ -38,7 +39,9 @@ type ObjectEvent =
     | Readonly<{ type: "permanentDestroyed"; object: ObjectId; cardName: string; sourceName?: string }>
     | Readonly<{ type: "permanentSacrificed"; object: ObjectId; cardName: string; sourceName?: string }>
     | Readonly<{ type: "continuousEffectCreated"; effect: ContinuousEffect }>
-    | Readonly<{ type: "continuousEffectExpired"; effect: ContinuousEffect }>;
+    | Readonly<{ type: "continuousEffectExpired"; effect: ContinuousEffect }>
+    | Readonly<{ type: "delayedTriggerCreated"; trigger: DelayedTrigger }>
+    | Readonly<{ type: "delayedTriggerExpired"; trigger: DelayedTrigger }>;
 
 type StackEvent =
     | Readonly<{ type: "spellCast"; player: PlayerId; card: ObjectId; spellLki: ObjectSnapshot; targets: readonly Target[] }>
@@ -62,7 +65,6 @@ type RulesEvent =
     | Readonly<{ type: "replacementApplied"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string; objectName?: string }>
     | Readonly<{ type: "eventSkipped"; event: ProposedEvent; replacement: ReplacementModification; source: ObjectId; sourceName: string; objectName?: string }>
     | Readonly<{ type: "stackEntryFizzles"; id: StackId; entryName: string; reason: "lackOfTargets" | "interveningIf" }>;
-
 
 /**
  * Facts about what just happened. The engine returns these alongside the new state.
@@ -106,7 +108,7 @@ export type ZoneChangeCause =
     | { kind: "discard"; source: string }
     | { kind: "draw" }
     | { kind: "stateBasedAction"; check: "zeroToughness" | "lethalDamage" | "zeroLoyalty" | "deathtouch" }
-    | { kind: "effect" };               // generic put/exile/return by an effect, for later
+    | { kind: "effect" }; // generic put/exile/return by an effect, for later
 
 export type ProposedEvent = { appliedReplacements?: RulesModKey[] } & (
     | { kind: "zoneChange"; object: ObjectId; from: Zone; to: Zone; cause: ZoneChangeCause; enteringWith?: EnteringState; source?: ObjectSnapshot; bindings?: Bindings }

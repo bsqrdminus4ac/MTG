@@ -1,9 +1,10 @@
 import type { OfKind } from "../core/util";
-import type { StaticEffect } from "./continuous";
+import type { Duration, StaticEffect } from "./continuous";
 import type { Cost } from "./costs";
 import type { Condition, Effect, TargetSpec } from "./effects";
-import type { EffectId, ObjectId } from "./ids";
+import type { DelayedTriggerId, EffectId, ObjectId, PlayerId } from "./ids";
 import type { EventLeaves, Predicate, TriggerEvent } from "./predicates";
+import type { Bindings, ObjectSnapshot } from "./state";
 import type { Keyword, Zone } from "./vocabulary";
 
 export type Ability =
@@ -47,3 +48,16 @@ export interface ActivatableAbilityInfo {
 export type EventTrigger = {
     [K in TriggerEvent]: Readonly<{ event: K; when: Predicate<EventLeaves[K]>; interveningIf?: Condition }>;
 }[TriggerEvent];
+
+export interface DelayedTrigger {
+    id: DelayedTriggerId;
+    template: DelayedTriggerTemplate;
+    controller: PlayerId;
+    source: ObjectId;
+    sourceSnapshot: ObjectSnapshot;
+    bindings: Bindings;
+    usesLeft: number | null; // null = unlimited until expiry
+    until?: Extract<Duration, "untilEndOfTurn">;
+}
+
+export type DelayedTriggerTemplate = Pick<AbilityOfKind<"triggered">, "trigger" | "targets" | "effects" | "text">;

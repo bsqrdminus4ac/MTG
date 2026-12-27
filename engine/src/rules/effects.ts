@@ -1,16 +1,17 @@
 import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
-import { assertNever } from "../core/util";
+import { assertNever, omitUndefined, withEntry } from "../core/util";
 import { getCardName, snapshotObject } from "../model/characteristics";
 import type { ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext, EffectTarget, PlayerRef, PrimitiveEffect, PrimitiveEffectOperation, PrimitiveEffectProposal } from "../model/effects";
 import type { ProposedEvent } from "../model/events";
 import type { PlayerId } from "../model/ids";
 import type { ManaType } from "../model/mana";
-import { getRemainingPlayersInTurnOrder, type GameState, type Target } from "../model/state";
+import { getRemainingPlayersInTurnOrder, type Bindings, type GameState, type Target } from "../model/state";
 import { getChoiceBinding, getObjectIdsFromBinding } from "./bindings";
 import { resolveAmount } from "./conditions";
 import { addContinuousEffect } from "./continuousEffects";
 import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";
+import { createDelayedTrigger } from "./triggers";
 import { changeZone } from "./zoneChange";
 
 export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, effect: PrimitiveEffect): Result<PrimitiveEffectProposal[]> {
@@ -68,6 +69,12 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
                 return goodResult(proposed);
             });
         }
+        case "payLife": {
+            const a = resolveAmount(state, ctx, effect.amount);
+            if (!a.ok) return a;
+            const proposed: PrimitiveEffectProposal = { kind: "proposed", event: { kind: "loseLife", amount: a.value, who: ctx.controller, source: ctx.sourceSnapshot, payingCost: true } };
+            return goodResult([proposed]);
+        }
         case "destroy": {
             return withTargets(state, ctx, effect.target, (targets) => {
                 const proposed: PrimitiveEffectProposal[] = [];
@@ -123,11 +130,17 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             if (affects.kind !== "target") return goodResult(propose(affects));
             return withTargets(state, ctx, affects.target, (targets) => goodResult(propose({ kind: "objects", ids: targets.flatMap((t) => (t.kind === "object" ? [t.id] : [])) })));
         }
-        case "payLife": {
-            const a = resolveAmount(state, ctx, effect.amount);
-            if (!a.ok) return a;
-            const proposed: PrimitiveEffectProposal = { kind: "proposed", event: { kind: "loseLife", amount: a.value, who: ctx.controller, source: ctx.sourceSnapshot, payingCost: true } };
-            return goodResult([proposed]);
+        case "createDelayedTrigger": {
+            let delayedBindings: Bindings = {};
+            for (const [name, target] of Object.entries(effect.capture ?? {})) {
+                const targets = resolveEffectTargets(state, ctx, target);
+                if (!targets.ok) return targets;
+                delayedBindings = withEntry(delayedBindings, name, targets.value);
+            }
+            const usesLeft = effect.uses ? (effect.uses === "unlimited" ? null : effect.uses) : 1;
+            const op: PrimitiveEffectOperation = { kind: "createDelayedTrigger", template: effect.template, bindings: delayedBindings, usesLeft };
+            const proposal: PrimitiveEffectProposal = { kind: "inline", operation: { ...op, ...omitUndefined({ until: effect.until }) } };
+            return goodResult([proposal]);
         }
         default:
             return assertNever(effect);
@@ -143,6 +156,8 @@ export function executeInlineOperation(state: GameState, ctx: EffectContext, ope
             );
         case "applyContinuousEffect":
             return addContinuousEffect(state, ctx, operation.template);
+        case "createDelayedTrigger":
+            return createDelayedTrigger(state, ctx, operation);
         default:
             return assertNever(operation);
     }

@@ -1,5 +1,5 @@
 import type { OfKind } from "../core/util";
-import type { AbilityOfKind } from "./abilities";
+import type { AbilityOfKind, DelayedTrigger } from "./abilities";
 import type { CardDefinition, Characteristics } from "./cardDefinition";
 import type { ContinuousEffect, ReplacementData } from "./continuous";
 import type { CostComponent, TotalCost } from "./costs";
@@ -276,6 +276,7 @@ export interface GameState {
 
     readonly pendingTriggers: Readonly<Partial<Record<PlayerId, PendingTrigger[]>>>;
     readonly placingTriggers: PlacingTriggersInProgress | null;
+    readonly delayedTriggers?: readonly DelayedTrigger[];
 }
 
 export function getAllObjectsInZone(state: GameState, zone: Zone): readonly ObjectId[] {

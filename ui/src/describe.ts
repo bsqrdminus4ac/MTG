@@ -344,6 +344,12 @@ export function describeEffect(e: Effect): string {
         }
         case "applyContinuousEffect":
             return `apply effect: ${describeAppliedEffect(e.template)}`;
+        case "createDelayedTrigger": {
+            const description = e.template.text.trim();
+            const duration = e.until ? ` ${describeDuration(e.until)}` : "";
+            const uses = e.uses === undefined || e.uses === 1 ? "" : e.uses === "unlimited" ? " (unlimited uses)" : ` (${e.uses} uses)`;
+            return `create delayed trigger${duration}${uses}: ${description}`;
+        }
         case "choose":
             return describeEffectChoice(e);
         case "discard":
@@ -842,6 +848,10 @@ export function describeEvent(state: GameState, e: GameEvent): string {
           return `Continuous effect created: ${describeContinuousEffect(state, e.effect)}`;
       case "continuousEffectExpired":
           return `Continuous effect expired: ${describeContinuousEffect(state, e.effect)}`;
+      case "delayedTriggerCreated":
+          return `Delayed trigger created: ${e.trigger.template.text}`;
+      case "delayedTriggerExpired":
+          return `Delayed trigger expired: ${e.trigger.template.text}`;
 
       // Spells & Abilities
       case "spellCast":

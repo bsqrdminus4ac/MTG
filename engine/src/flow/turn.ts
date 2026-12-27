@@ -1,4 +1,4 @@
-import { type ApplyResult, fail, ok } from "../core/result";
+import { type ApplyResult, applySequentially, fail, ok } from "../core/result";
 import { withEntry } from "../core/util";
 import { getCardName, getCharacteristics } from "../model/characteristics";
 import { type Choice, chooseMany, objectChoice } from "../model/decisions";
@@ -8,7 +8,7 @@ import { type GameState, nextPlayer } from "../model/state";
 import { STEPS, type Step } from "../model/vocabulary";
 import { expireEffects } from "../rules/continuousEffects";
 import { openDecision } from "../rules/pending";
-import { detectTriggers } from "../rules/triggers";
+import { detectTriggers, expireDelayedTriggers } from "../rules/triggers";
 import { beginCombat, beginDeclareBlockers, startCombatDamage } from "./combat";
 import { grantPriority } from "./priority";
 import { performCardDraw, performZoneChange } from "./replacement";
@@ -163,7 +163,7 @@ export function onEnterStep(state: GameState, step: Step, newTurn: boolean): App
                 const o = objects[id];
                 if (o) objects = withEntry(objects, id, { ...o, damage: 0 });
             }
-            const result = expireEffects(next, "untilEndOfTurn");
+            const result = applySequentially(next, [(currentState) => expireEffects(currentState, "untilEndOfTurn"), (currentState) => expireDelayedTriggers(currentState, "untilEndOfTurn")]);
             if (!result.ok) return result;
 
             return ok(

@@ -12,10 +12,10 @@ import { applyAction, submitAnswer } from "../../src/engine";
 import { grantPriority } from "../../src/flow/priority";
 import { runResolution } from "../../src/flow/resolution";
 import { placePendingTriggers } from "../../src/flow/triggers";
-import type { AbilityOfKind } from "../../src/model/abilities";
+import type { AbilityOfKind, DelayedTrigger } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/cardDefinition";
 import { snapshotObject } from "../../src/model/characteristics";
-import { cardDefId, playerId, type StackId } from "../../src/model/ids";
+import { cardDefId, playerId, type DelayedTriggerId, type StackId } from "../../src/model/ids";
 import type { GameState, Target } from "../../src/model/state";
 import { moveObject } from "../../src/model/zones";
 import { detectTriggers } from "../../src/rules/triggers";
@@ -270,6 +270,127 @@ describe("detectTriggers", () => {
         const scannedEvents = triggerSpy.mock.calls.flatMap(([, events]) => events);
         expect(scannedEvents).toEqual(played.events);
         expect(new Set(scannedEvents)).toHaveProperty("size", played.events.length);
+    });
+
+    test("a one-use delayed trigger at a step triggers once and disappears", () => {
+        const permanent = creature("step-trigger-source");
+        const source = moveDefinition(game([permanent]), alice, permanent, "battlefield");
+        const sourceSnapshot = snapshotObject(source.state, source.newId);
+        if (!sourceSnapshot) throw new Error("Unable to snapshot the trigger source");
+
+        const trigger: DelayedTrigger = {
+            id: 1 as DelayedTriggerId,
+            template: {
+                trigger: { event: "stepStarted", when: { kind: "stepStarted", step: "upkeep" } },
+                targets: [],
+                effects: [],
+                text: "",
+            },
+            controller: alice,
+            source: source.newId,
+            sourceSnapshot,
+            bindings: {},
+            usesLeft: 1,
+        };
+        const state = { ...source.state, delayedTriggers: [trigger] };
+
+        const first = detectTriggers(state, [{ type: "stepStarted", step: "upkeep", activePlayer: alice }]);
+        expect(first.ok).toBe(true);
+        if (!first.ok) return;
+        expect(first.state.pendingTriggers[alice]).toHaveLength(1);
+        expect(first.state.delayedTriggers).toEqual([]);
+
+        const second = detectTriggers({ ...first.state, pendingTriggers: {} }, [{ type: "stepStarted", step: "upkeep", activePlayer: alice }]);
+        expect(second.ok).toBe(true);
+        if (!second.ok) return;
+        expect(second.state.pendingTriggers[alice]).toBeUndefined();
+    });
+
+    test("a delayed end-step trigger created during the end step waits until the next end step", () => {
+        const permanent = creature("end-trigger-source");
+        const source = moveDefinition(game([permanent]), alice, permanent, "battlefield");
+        const sourceSnapshot = snapshotObject(source.state, source.newId);
+        if (!sourceSnapshot) throw new Error("Unable to snapshot the trigger source");
+
+        const trigger: DelayedTrigger = {
+            id: 2 as DelayedTriggerId,
+            template: {
+                trigger: { event: "stepStarted", when: { kind: "stepStarted", step: "end" } },
+                targets: [],
+                effects: [],
+                text: "",
+            },
+            controller: alice,
+            source: source.newId,
+            sourceSnapshot,
+            bindings: {},
+            usesLeft: 1,
+        };
+        const state = { ...source.state, delayedTriggers: [trigger] };
+
+        const currentEndStep = detectTriggers(state, [
+            { type: "stepStarted", step: "end", activePlayer: alice },
+            { type: "delayedTriggerCreated", trigger },
+        ]);
+        expect(currentEndStep.ok).toBe(true);
+        if (!currentEndStep.ok) return;
+        expect(currentEndStep.state.pendingTriggers[alice]).toBeUndefined();
+
+        const nextEndStep = detectTriggers(currentEndStep.state, [{ type: "stepStarted", step: "end", activePlayer: alice }]);
+        expect(nextEndStep.ok).toBe(true);
+        if (!nextEndStep.ok) return;
+        expect(nextEndStep.state.pendingTriggers[alice]).toHaveLength(1);
+        expect(nextEndStep.state.delayedTriggers).toEqual([]);
+    });
+
+    test("a delayed dies trigger created during destruction only watches future creature deaths", () => {
+        const permanent = creature("first-dying-creature");
+        const futurePermanent = creature("future-dying-creature");
+        let state = moveDefinition(game([permanent, futurePermanent]), alice, permanent, "battlefield").state;
+        state = moveDefinition(state, alice, futurePermanent, "battlefield").state;
+
+        const source = Object.values(state.objects).find((object) => object.definitionId === permanent.id);
+        if (!source) throw new Error("Unable to find the destruction source creature");
+        const sourceSnapshot = snapshotObject(state, source.id);
+        if (!sourceSnapshot) throw new Error("Unable to snapshot the destruction source creature");
+
+        const firstCreature = Object.values(state.objects).find((object) => object.definitionId === permanent.id);
+        if (!firstCreature) throw new Error("Unable to find the first creature");
+        const died = moveObject(state, firstCreature.id, "graveyard", { kind: "effect" });
+        if (!died) throw new Error("Unable to move the first creature to the graveyard");
+
+        const trigger: DelayedTrigger = {
+            id: 3 as DelayedTriggerId,
+            template: {
+                trigger: {
+                    event: "cardMoved",
+                    when: { kind: "cardMoved", from: "battlefield", to: "graveyard" },
+                },
+                targets: [],
+                effects: [],
+                text: "",
+            },
+            controller: alice,
+            source: source.id,
+            sourceSnapshot,
+            bindings: {},
+            usesLeft: 1,
+        };
+        const duringDestruction = detectTriggers({ ...died.state, delayedTriggers: [trigger] }, [...died.events, { type: "delayedTriggerCreated", trigger }]);
+        expect(duringDestruction.ok).toBe(true);
+        if (!duringDestruction.ok) return;
+        expect(duringDestruction.state.pendingTriggers[alice]).toBeUndefined();
+
+        const secondCreature = Object.values(duringDestruction.state.objects).find((object) => object.definitionId === futurePermanent.id);
+        if (!secondCreature) throw new Error("Unable to find the future creature");
+        const futureDied = moveObject(duringDestruction.state, secondCreature.id, "graveyard", { kind: "effect" });
+        if (!futureDied) throw new Error("Unable to move the future creature to the graveyard");
+
+        const future = detectTriggers(futureDied.state, futureDied.events);
+        expect(future.ok).toBe(true);
+        if (!future.ok) return;
+        expect(future.state.pendingTriggers[alice]).toHaveLength(1);
+        expect(future.state.delayedTriggers).toEqual([]);
     });
 
     test("creates a trigger instance for each watcher of the same event", () => {

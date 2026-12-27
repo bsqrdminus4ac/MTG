@@ -1,6 +1,6 @@
-import type { CardDefinition } from "@mtg/engine";
+import { permanentOfType, YOU, type CardDefinition } from "@mtg/engine";
 import { thisEntersTheBattlefield, triggered, whenThisDies } from "../builders/abilities";
-import { creature, noncreatureArtifact } from "../builders/defineCard";
+import { creature, instant, noncreatureArtifact } from "../builders/defineCard";
 
 export const visionarySprite: CardDefinition = creature({
     name: "Visionary Sprite",
@@ -86,4 +86,87 @@ export const cask: CardDefinition = creature({
     ],
 });
 
-export const TRIGGER_TEST_CARDS: readonly CardDefinition[] = [visionarySprite, reclamation, cask];
+export const slowInsight = instant({
+    name: "Slow Insight",
+    cost: "U",
+    abilities: [
+        {
+            kind: "spell",
+            targets: [],
+            effects: [
+                {
+                    kind: "createDelayedTrigger",
+                    template: {
+                        trigger: { event: "stepStarted", when: { kind: "stepStarted", step: "upkeep" } },
+                        effects: [{ kind: "draw", who: YOU, count: 1 }],
+                        targets: [],
+                        text: "Draw a card at the beginning of the next upkeep.",
+                    },
+                },
+            ],
+            text: "Draw a card at the beginning of the next upkeep.",
+        },
+    ],
+});
+
+export const eveningMeal = instant({
+    name: "Evening Meal",
+    cost: "W",
+    abilities: [
+        {
+            kind: "spell",
+            targets: [],
+            effects: [
+                {
+                    kind: "createDelayedTrigger",
+                    template: {
+                        trigger: { event: "stepStarted", when: { kind: "stepStarted", step: "end" } },
+                        effects: [{ kind: "gainLife", who: YOU, amount: 3 }],
+                        targets: [],
+                        text: "At the beginning of the next end step, you gain 3 life.",
+                    },
+                },
+            ],
+            text: "At the beginning of the next end step, you gain 3 life.",
+        },
+    ],
+});
+
+export const reapersTally = instant({
+    name: "Reaper's Tally",
+    cost: "1B",
+    abilities: [
+        {
+            kind: "spell",
+            targets: [{ filter: permanentOfType(["Creature"]), minCount: 1, maxCount: 1 }],
+            effects: [
+                { kind: "destroy", target: { kind: "target", spec: 0 } },
+                {
+                    kind: "createDelayedTrigger",
+                    template: {
+                        trigger: {
+                            event: "cardMoved",
+                            when: {
+                                kind: "cardMoved",
+                                object: {
+                                    kind: "all",
+                                    of: [{ kind: "hasType", type: "Creature" }],
+                                },
+                                from: "battlefield",
+                                to: "graveyard",
+                            },
+                        },
+                        effects: [{ kind: "draw", who: YOU, count: 1 }],
+                        targets: [],
+                        text: "Until end of turn, whenever a creature dies, draw a card.",
+                    },
+                    until: "untilEndOfTurn",
+                    uses: "unlimited",
+                },
+            ],
+            text: "Destroy target creature. Until end of turn, whenever a creature dies, draw a card.",
+        },
+    ],
+});
+
+export const TRIGGER_TEST_CARDS: readonly CardDefinition[] = [visionarySprite, reclamation, cask, slowInsight, eveningMeal, reapersTally];

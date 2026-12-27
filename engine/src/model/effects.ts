@@ -1,12 +1,12 @@
 import { capitalize, type OfKind } from "../core/util";
-import type { Ability } from "./abilities";
-import type { AppliedEffect, ResolvedAppliedEffect } from "./continuous";
+import type { Ability, DelayedTriggerTemplate } from "./abilities";
+import type { AppliedEffect, Duration, ResolvedAppliedEffect } from "./continuous";
 import type { ProposedEvent } from "./events";
 import type { RulesModKey } from "./ids";
 import type { ManaType } from "./mana";
 import type { Comparison, ObjectPredicate, PlayerPredicate, Predicate, StackPredicate } from "./predicates";
 import type { EnterWithAction } from "./replacement";
-import type { Binding, EvalScope, ObjectSnapshot, Target } from "./state";
+import type { Binding, Bindings, EvalScope, ObjectSnapshot, Target } from "./state";
 import { DAMAGEABLE_TYPES, type PermanentType } from "./vocabulary";
 
 export type BindingRef = { kind: "bound"; name: string };
@@ -61,13 +61,29 @@ export type PrimitiveEffect =
     | Readonly<{ kind: "damage"; to: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "gainLife"; who: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "loseLife"; who: EffectTarget; amount: Amount }>
+    | Readonly<{ kind: "payLife"; amount: Amount }>
     | Readonly<{ kind: "destroy"; target: EffectTarget }>
     | Readonly<{ kind: "addMana"; mana: { kind: "mana"; type: ManaType } | BindingRef; amount: Amount }> // Eventually this should support adding multiple types in different amounts in a single event
     | Readonly<{ kind: "discard"; cards: BindingRef }>
     | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>
-    | Readonly<{ kind: "payLife"; amount: Amount }>;
+    | Readonly<{
+          kind: "createDelayedTrigger";
+          template: DelayedTriggerTemplate; // trigger, targets, effects, text
+          capture?: Record<string, EffectTarget>; // resolved now, stored as bindings
+          uses?: number | "unlimited"; // default 1 (CR 603.7b)
+          until?: Extract<Duration, "untilEndOfTurn">;
+      }>;
 
-export type PrimitiveEffectOperation = Readonly<{ kind: "addMana"; mana: { type: ManaType; amount: number }[] }> | Readonly<{ kind: "applyContinuousEffect"; template: ResolvedAppliedEffect }>;
+export type PrimitiveEffectOperation =
+    | Readonly<{ kind: "addMana"; mana: { type: ManaType; amount: number }[] }>
+    | Readonly<{ kind: "applyContinuousEffect"; template: ResolvedAppliedEffect }>
+    | Readonly<{
+          kind: "createDelayedTrigger";
+          template: DelayedTriggerTemplate;
+          bindings: Bindings;
+          usesLeft: number | null;
+          until?: Extract<Duration, "untilEndOfTurn">;
+      }>;
 
 export type PrimitiveEffectProposal = { kind: "inline"; operation: PrimitiveEffectOperation } | { kind: "proposed"; event: ProposedEvent };
 
@@ -76,11 +92,12 @@ export const primitiveEffectKinds = {
     damage: true,
     gainLife: true,
     loseLife: true,
+    payLife: true,
     destroy: true,
     addMana: true,
     discard: true,
     applyContinuousEffect: true,
-    payLife: true,
+    createDelayedTrigger: true,
 } satisfies Record<PrimitiveEffect["kind"], unknown>;
 
 export type EnterWithEffect = Readonly<{ kind: "enterWith"; changes: EnterWithAction }>;

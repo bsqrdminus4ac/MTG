@@ -16,6 +16,7 @@ export type DecisionId = Brand<number, "DecisionId">;
 export type Timestamp = Brand<number, "Timestamp">;
 
 export type TriggerId = Brand<number, "TriggerId">;
+export type DelayedTriggerId = Brand<number, "DelayedTriggerId">;
 export type EffectId = Brand<number, "EffectId">;
 
 export type EffectKey = Brand<string, "EffectKey">;
