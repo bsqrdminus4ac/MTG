@@ -499,6 +499,13 @@ describe("text describers", () => {
         expect(describeEffect(effect!)).toBe("For each player, Choice: Discard a card; $picked are discarded from their owner's hand");
     });
 
+    test("describes move effects", () => {
+        expect(describeEffect({ kind: "sacrifice", target: { kind: "target", spec: 0 } })).toBe("sacrifice target 1");
+        expect(describeEffect({ kind: "exile", target: { kind: "target", spec: 0 } })).toBe("exile target 1");
+        expect(describeEffect({ kind: "moveToBattlefield", target: { kind: "target", spec: 0 } })).toBe("put target 1 onto the battlefield");
+        expect(describeEffect({ kind: "moveToHand", target: { kind: "self" } })).toBe("return this object to its owner's hand");
+    });
+
     test("describes mana added using a chosen mana type", () => {
         expect(
             describeAllEffects({

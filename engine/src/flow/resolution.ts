@@ -1,10 +1,11 @@
 import { ask, fail, isTrue, type ApplyResult } from "../core/result";
 import { clearStateProperty, withEntry } from "../core/util";
-import { getCharacteristics, isPermanentType, snapshotObject } from "../model/characteristics";
+import type { Binding } from "../model/bindings";
+import { hasPermanentType, snapshotObject } from "../model/characteristics";
 import type { ResolvedAnswer } from "../model/decisions";
 import type { EffectContext } from "../model/effects";
 import type { GameEvent } from "../model/events";
-import type { Binding, EvalScope, Frame, GameState, ResolutionInProgress } from "../model/state";
+import type { EvalScope, Frame, GameState, ResolutionInProgress } from "../model/state";
 import type { Zone } from "../model/vocabulary";
 import { evalCondition } from "../rules/conditions";
 import { getEntryName } from "../rules/stack";
@@ -18,7 +19,7 @@ export function beginResolution(state: GameState): ApplyResult {
     const entry = state.stack[state.stack.length - 1];
     if (!entry) return fail("The stack is empty");
 
-    const next: GameState = { ...state, stack: state.stack.slice(0, -1) };
+    const next: GameState = clearStateProperty({ ...state, stack: state.stack.slice(0, -1) }, "moveResults");
     let fizzleReason: false | "lackOfTargets" | "interveningIf" = false;
     const targetSpecs = entry.ability.targets;
     const legalTargets =
@@ -123,9 +124,7 @@ export function finishResolution(state: GameState, events: readonly GameEvent[])
     const out: GameEvent[] = [...events];
 
     if (resolving.entry.kind === "spell" && currentState.objects[resolving.entry.source]?.zone === "stack") {
-        const chars = getCharacteristics(currentState, resolving.entry.source);
-        if (!chars) return fail("Unable to identify characteristics of resolving spell");
-        const dest: Zone = chars.types.some((t) => isPermanentType(t)) ? "battlefield" : "graveyard";
+        const dest: Zone = hasPermanentType(currentState, resolving.entry.source) ? "battlefield" : "graveyard";
         const moveResult = performZoneChange(
             currentState,
             [{ id: resolving.entry.source, to: dest, cause: { kind: "resolution" } }],

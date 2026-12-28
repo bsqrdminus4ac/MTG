@@ -45,6 +45,59 @@ const planeswalker: CardDefinition = {
     abilities: [],
 };
 
+const artifact: CardDefinition = {
+    id: cardDefId("artifact"),
+    name: "Test Artifact",
+    cost: [],
+    colors: [],
+    supertypes: [],
+    types: ["Artifact"],
+    subtypes: [],
+    power: null,
+    toughness: null,
+    abilities: [],
+};
+
+const optionalCreatureExileReplacement: CardDefinition = {
+    id: cardDefId("optional-creature-exile-replacement"),
+    name: "Optional Creature Exile Replacement",
+    cost: [],
+    colors: [],
+    supertypes: [],
+    types: ["Enchantment"],
+    subtypes: [],
+    power: null,
+    toughness: null,
+    abilities: [
+        {
+            kind: "static",
+            activeZones: ["battlefield"],
+            effect: {
+                affects: {
+                    kind: "matchingObjects",
+                    filter: {
+                        kind: "all",
+                        of: [
+                            { kind: "inZone", zone: "battlefield" },
+                            { kind: "hasType", type: "Creature" },
+                        ],
+                    },
+                },
+                modifications: [
+                    {
+                        kind: "replace",
+                        when: { kind: "zoneChange", to: "exile" },
+                        action: { kind: "changeDestination", to: "graveyard" },
+                        description: "You may put that creature into its owner's graveyard instead.",
+                        isOptional: true,
+                    },
+                ],
+            },
+            text: "You may put that creature into its owner's graveyard instead.",
+        },
+    ],
+};
+
 function newGame(definitions: readonly CardDefinition[] = [bear], deck: readonly CardDefId[] = Array.from({ length: 5 }, () => bear.id)): GameState {
     return createGame(definitions, [
         { id: alice, deck },
@@ -475,6 +528,87 @@ describe("resolved continuous effects", () => {
 });
 
 describe("control-flow effects", () => {
+    test("binds both new object IDs when a batched exile resumes after a replacement choice", () => {
+        const deck = [optionalCreatureExileReplacement.id, bear.id, artifact.id, bear.id];
+        const initial = newGame([bear, artifact, optionalCreatureExileReplacement], deck);
+        const replacement = putOnBattlefield(initial, alice, optionalCreatureExileReplacement.id);
+        const creature = putOnBattlefield(replacement.state, alice, bear.id);
+        const noncreature = putOnBattlefield(creature.state, alice, artifact.id);
+        const targets: readonly (readonly Target[])[] = [[
+            { kind: "object", id: creature.newId },
+            { kind: "object", id: noncreature.newId },
+        ]];
+        const resolving = resolvingState(noncreature.state, [
+            { kind: "exile", target: { kind: "allTargets" }, bindAs: "exiled" },
+            { kind: "askYesNo", who: { kind: "player", who: "controller" }, prompt: "Continue?", bindAs: "continue" },
+        ], targets);
+
+        const replacementChoice = runResolution(resolving);
+        if (!replacementChoice.ok || replacementChoice.state.pending?.kind !== "yesNo") {
+            throw new Error("Expected the optional replacement choice");
+        }
+        expect(replacementChoice.state.replacement?.currentChoiceEvent).toMatchObject({
+            kind: "zoneChange",
+            object: creature.newId,
+        });
+        const declined = submitAnswer(replacementChoice.state, {
+            player: alice,
+            decision: replacementChoice.state.pending.id,
+            answer: { kind: "yesNo", value: false },
+        });
+
+        expect(declined.ok).toBe(true);
+        if (!declined.ok || declined.state.pending?.kind !== "yesNo") return;
+        expect(declined.state.pending.prompt).toBe("Continue?");
+        expect(declined.state.exile).toHaveLength(2);
+        const exiledIds = declined.state.exile;
+        expect(exiledIds).not.toContain(creature.newId);
+        expect(exiledIds).not.toContain(noncreature.newId);
+        expect(exiledIds.map((id) => declined.state.objects[id]?.definitionId)).toEqual(expect.arrayContaining([bear.id, artifact.id]));
+        const newCreatureId = declined.state.moveResults?.get(creature.newId);
+        const newArtifactId = declined.state.moveResults?.get(noncreature.newId);
+        if (!newCreatureId || !newArtifactId) throw new Error("Expected both zone changes to produce new object IDs");
+        expect(declined.state.resolving?.bindings.exiled).toEqual([
+            { kind: "object", id: newCreatureId },
+            { kind: "object", id: newArtifactId },
+        ]);
+    });
+
+    test("does not bind an object moved to a different zone by a replacement effect", () => {
+        const deck = [optionalCreatureExileReplacement.id, bear.id, artifact.id, bear.id];
+        const initial = newGame([bear, artifact, optionalCreatureExileReplacement], deck);
+        const replacement = putOnBattlefield(initial, alice, optionalCreatureExileReplacement.id);
+        const creature = putOnBattlefield(replacement.state, alice, bear.id);
+        const noncreature = putOnBattlefield(creature.state, alice, artifact.id);
+        const targets: readonly (readonly Target[])[] = [[
+            { kind: "object", id: creature.newId },
+            { kind: "object", id: noncreature.newId },
+        ]];
+        const resolving = resolvingState(noncreature.state, [
+            { kind: "exile", target: { kind: "allTargets" }, bindAs: "exiled" },
+            { kind: "askYesNo", who: { kind: "player", who: "controller" }, prompt: "Continue?", bindAs: "continue" },
+        ], targets);
+
+        const replacementChoice = runResolution(resolving);
+        if (!replacementChoice.ok || replacementChoice.state.pending?.kind !== "yesNo") {
+            throw new Error("Expected the optional replacement choice");
+        }
+        const applied = submitAnswer(replacementChoice.state, {
+            player: alice,
+            decision: replacementChoice.state.pending.id,
+            answer: { kind: "yesNo", value: true },
+        });
+
+        expect(applied.ok).toBe(true);
+        if (!applied.ok || applied.state.pending?.kind !== "yesNo") return;
+        const newCreatureId = applied.state.moveResults?.get(creature.newId);
+        const newArtifactId = applied.state.moveResults?.get(noncreature.newId);
+        if (!newCreatureId || !newArtifactId) throw new Error("Expected both zone changes to produce new object IDs");
+        expect(applied.state.objects[newCreatureId]?.zone).toBe("graveyard");
+        expect(applied.state.objects[newArtifactId]?.zone).toBe("exile");
+        expect(applied.state.resolving?.bindings.exiled).toEqual([{ kind: "object", id: newArtifactId }]);
+    });
+
     test("resolves nested if and forEach effects before continuing", () => {
         const state = newGame();
         const effects: Effect[] = [

@@ -1,5 +1,6 @@
 import { goodResult, isTrue, type Result } from "../core/result";
 import { assertNever } from "../core/util";
+import { getObjectIdsFromBinding } from "./bindings";
 import { snapshotObject } from "./characteristics";
 import type { EventOfType, GameEvent, ProposedEvent } from "./events";
 import type { PlayerId } from "./ids";
@@ -71,6 +72,11 @@ export function evalObjectLeaf(scope: EvalScope, obj: ObjectSnapshot, predicate:
             return goodResult(obj.zone === predicate.zone);
         case "isSource":
             return goodResult(obj.id === scope.source);
+        case "isBound": {
+            const bindings = getObjectIdsFromBinding(scope.bindings, predicate.as);
+            if (!bindings.ok) return goodResult(false);
+            return goodResult(bindings.value.includes(obj.id));
+        }
         default:
             return assertNever(predicate);
     }

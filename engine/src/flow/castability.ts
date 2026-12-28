@@ -1,10 +1,11 @@
 import { badResult, goodResult, type Result } from "../core/result";
 import { withEntry } from "../core/util";
 import type { AbilityRef } from "../model/abilities";
+import type { Bindings } from "../model/bindings";
 import { getCharacteristics } from "../model/characteristics";
 import type { ResolvedCost, TotalCost } from "../model/costs";
 import type { ObjectId, PlayerId } from "../model/ids";
-import type { Bindings, EvalScope, GameState } from "../model/state";
+import type { EvalScope, GameState } from "../model/state";
 import { findActivatableAbility } from "../rules/abilityQueries";
 import { cantCastDueToRestriction } from "../rules/rulesModifications";
 import { getAbilityForSpell } from "../rules/stack";

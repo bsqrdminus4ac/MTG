@@ -1,6 +1,7 @@
 import { ask, done, fail, ok, type ApplyResult, type FlowResult } from "../core/result";
 import { clearStateProperty, withEntry } from "../core/util";
 import type { AbilityRef, ActivatableAbilityInfo } from "../model/abilities";
+import type { Binding } from "../model/bindings";
 import { snapshotObject } from "../model/characteristics";
 import type { Choice, Decision, ResolvedAnswer } from "../model/decisions";
 import { abilityText, type EffectContext } from "../model/effects";
@@ -8,7 +9,7 @@ import type { GameEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { refKey } from "../model/layers";
 import { canPayMana, MANA_TYPES, manaValue, type ManaCost, type ManaPool } from "../model/mana";
-import type { Binding, EvalScope, Frame, GameState, ManaResolutionInProgress } from "../model/state";
+import type { EvalScope, Frame, GameState, ManaResolutionInProgress } from "../model/state";
 import { findActivatableAbility, getAllActivatableAbilities } from "../rules/abilityQueries";
 import { couldPayFinalNonManaCost, getReservedObjects } from "./castability";
 import { payManaOptions } from "./casting";

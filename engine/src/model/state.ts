@@ -1,9 +1,10 @@
 import type { OfKind } from "../core/util";
 import type { AbilityOfKind, DelayedTrigger } from "./abilities";
+import type { Bindings } from "./bindings";
 import type { CardDefinition, Characteristics } from "./cardDefinition";
 import type { ContinuousEffect, ReplacementData } from "./continuous";
 import type { CostComponent, TotalCost } from "./costs";
-import type { ChoiceValue, Decision, ReplacementContinuation } from "./decisions";
+import type { Decision, ReplacementContinuation } from "./decisions";
 import type { Effect, EffectContext, PrimitiveEffectProposal } from "./effects";
 import type { GameEvent, ProposedEvent } from "./events";
 import type { CardDefId, ObjectId, PlayerId, ReplacementBatchId, RulesModKey, StackId, Timestamp, TriggerId } from "./ids";
@@ -41,8 +42,6 @@ export interface PlayerState {
     readonly hasLostTheGame?: boolean;
 }
 
-export type Binding = readonly ChoiceValue[] | boolean | number;
-export type Bindings = Readonly<Record<string, Binding>>;
 export interface EvalScope {
     bindings: Bindings;
     controller: PlayerId;
@@ -273,6 +272,7 @@ export interface GameState {
     readonly resolving?: ResolutionInProgress;
     readonly resolvingMana?: ManaResolutionInProgress;
     readonly replacement?: ReplacementInProgress;
+    readonly moveResults?: Map<ObjectId, ObjectId>;
     readonly stabilization?: StabilizationInProgress;
     readonly costPayment?: CostPaymentInProgress;
 

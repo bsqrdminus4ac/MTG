@@ -1,6 +1,7 @@
 import { isTrue, ok, type ApplyResult } from "../core/result";
 import { omitUndefined, partition, pushValue, type OfKind } from "../core/util";
 import type { AbilityOfKind, DelayedTrigger, EventTrigger } from "../model/abilities";
+import type { Bindings } from "../model/bindings";
 import { snapshotObject } from "../model/characteristics";
 import type { ChoiceValue } from "../model/decisions";
 import { abilityText, type EffectContext, type PrimitiveEffectOperation } from "../model/effects";
@@ -8,7 +9,7 @@ import { evalEventPredicate } from "../model/evalPredicates";
 import type { GameEvent } from "../model/events";
 import { nextID, type DelayedTriggerId, type ObjectId, type PlayerId, type TriggerId } from "../model/ids";
 import { isTriggerEvent, type TriggerEvent, type TriggerGameEvent } from "../model/predicates";
-import type { Bindings, EvalScope, GameState, ObjectSnapshot, PendingTrigger, Target } from "../model/state";
+import type { EvalScope, GameState, ObjectSnapshot, PendingTrigger, Target } from "../model/state";
 import { evalCondition } from "./conditions";
 
 export function describeTrigger(state: GameState, trigger: PendingTrigger): string {

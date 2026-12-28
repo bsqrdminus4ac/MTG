@@ -1,6 +1,8 @@
 import { done, doneFromApply, fail, goodResult, isTrue, ok, type ApplyResult, type FlowResult, type Result } from "../core/result";
 import { assertNever, clearStateProperty, withEntry } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
+import type { Bindings } from "../model/bindings";
+import { getFlagBinding } from "../model/bindings";
 import { getCharacteristics, snapshotObject } from "../model/characteristics";
 import type { Cost, CostComponent, NonManaCost, ResolvedCostComponent, TotalCost } from "../model/costs";
 import { evalObjectPredicate } from "../model/evalPredicates";
@@ -8,8 +10,7 @@ import type { GameEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { combineManaCosts, payMana, type ManaCost } from "../model/mana";
 import type { ObjectPredicate } from "../model/predicates";
-import type { Bindings, CostPaymentInProgress, EvalScope, GameState, ObjectSnapshot } from "../model/state";
-import { getFlagBinding } from "../rules/bindings";
+import type { CostPaymentInProgress, EvalScope, GameState, ObjectSnapshot } from "../model/state";
 import { resolveAmount } from "../rules/conditions";
 import { tapPermanent } from "../rules/primitives";
 import { getTotalCostModifications } from "../rules/rulesModifications";

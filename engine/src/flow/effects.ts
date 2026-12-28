@@ -1,10 +1,11 @@
 import { ask, done, fail, type Failure, type FlowResult } from "../core/result";
 import { assertNever, withEntry, type OfKind } from "../core/util";
+import { type Binding, type Bindings } from "../model/bindings";
 import { getCardName } from "../model/characteristics";
 import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation, type ReplacementContinuation } from "../model/decisions";
-import { isPrimitiveEffect, type Effect, type EffectContext, type PrimitiveEffectProposal } from "../model/effects";
+import { isMoveEffect, isPrimitiveEffect, moveEffectDestinations, type Effect, type EffectContext, type PrimitiveEffectProposal } from "../model/effects";
 import type { GameEvent } from "../model/events";
-import { type Binding, type Bindings, type Frame, type GameState } from "../model/state";
+import { type Frame, type GameState, type Target } from "../model/state";
 import { evalCondition, resolveAmount } from "../rules/conditions";
 import { executeInlineOperation, preparePrimitiveEffect, resolveEffectTargets } from "../rules/effects";
 import { openDecision } from "../rules/pending";
@@ -66,9 +67,25 @@ export function runFrames(
             // We are processing multiple operations for the current frame's effect before we pop it off the list
             if (topFrame.operationIndex >= topFrame.operations.length) {
                 // We have finished the operations for this frame, advance to the next one
+                bindings = finishOperations(currentState, effect, topFrame.operations, bindings);
                 frames = [...frames.slice(0, -1), { ...topFrame, pc: topFrame.pc + 1, operations: undefined, operationIndex: undefined }];
                 continue;
             }
+            // We are processing potentially multiple movements as the result of a single move effect, batch them together
+            if (isMoveEffect(effect) && topFrame.operationIndex === 0) {
+                const events = topFrame.operations.flatMap((op) =>
+                    op.kind !== "proposed" ? [] : [ctx.appliedReplacements ? { ...op.event, appliedReplacements: [...ctx.appliedReplacements] } : op.event],
+                );
+                const batch = beginReplacement(currentState, events, replacementResume(ctx), []);
+                if (!batch.ok) return batch;
+                currentState = batch.state;
+                out.push(...batch.events);
+                // Mark every operation as submitted, so resuming goes straight to finishOperations
+                frames = [...frames.slice(0, -1), { ...topFrame, operationIndex: topFrame.operations.length }];
+                if (batch.status === "waiting") return { ok: true, waiting: true, state: currentState, events: out, frames, bindings };
+                continue;
+            }
+
             const currentOp = topFrame.operations[topFrame.operationIndex];
             if (!currentOp) return fail("Invalid primitive operation to process");
 
@@ -111,6 +128,20 @@ export function runFrames(
             frames = [...frames.slice(0, -1), operatingFrame];
         }
     }
+}
+
+function finishOperations(state: GameState, effect: Effect, operations: readonly PrimitiveEffectProposal[], bindings: Bindings): Bindings {
+    if (!isMoveEffect(effect) || !effect.bindAs) return bindings;
+
+    const moved: Target[] = operations.flatMap((op) => {
+        if (op.kind !== "proposed" || op.event.kind !== "zoneChange") return [];
+        const newId = state.moveResults?.get(op.event.object);
+        // Leave out moves that were prevented or redirected to another zone
+        if (!newId || state.objects[newId]?.zone !== moveEffectDestinations[effect.kind]) return [];
+        return [{ kind: "object", id: newId }];
+    });
+    const previous = bindings[effect.bindAs];
+    return withEntry(bindings, effect.bindAs, Array.isArray(previous) ? [...previous, ...moved] : moved);
 }
 
 //#region Effect Execution

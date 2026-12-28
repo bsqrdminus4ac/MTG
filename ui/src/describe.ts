@@ -326,6 +326,14 @@ export function describeEffect(e: Effect): string {
             return `${describeEffectTarget(e.who)} ${effectVerb(e.who, "loses", "lose")} ${describeAmount(e.amount)} life`;
         case "destroy":
             return `destroy ${describeEffectTarget(e.target)}`;
+        case "sacrifice":
+            return `sacrifice ${describeEffectTarget(e.target)}`;
+        case "exile":
+            return `exile ${describeEffectTarget(e.target)}`;
+        case "moveToBattlefield":
+            return `put ${describeEffectTarget(e.target)} onto the battlefield`;
+        case "moveToHand":
+            return `return ${describeEffectTarget(e.target)} to its owner's hand`;
         case "addMana": {
             const mana = e.mana.kind === "mana" ? `{${e.mana.type}}` : `$${e.mana.name}`;
             return `add ${describeAmount(e.amount)}× ${mana}`;
@@ -454,6 +462,8 @@ function describeObjectCondition(predicate: ObjectPredicate): string {
             return `is in ${predicate.zone}`;
         case "isSource":
             return "is this object";
+        case "isBound":
+            return `is bound as ${predicate.as}`;
         default:
             return unreachable(predicate);
     }

@@ -1,7 +1,9 @@
 import { badResult, goodResult, type Result } from "../core/result";
-import type { ChoiceValue } from "../model/decisions";
-import type { ObjectId, PlayerId } from "../model/ids";
-import type { Binding, Bindings } from "../model/state";
+import type { ChoiceValue } from "./decisions";
+import type { ObjectId, PlayerId } from "./ids";
+
+export type Binding = readonly ChoiceValue[] | boolean | number;
+export type Bindings = Readonly<Record<string, Binding>>;
 
 const describeKind = (b: Binding): string =>
     typeof b === "number" ? "a number" : typeof b === "boolean" ? "a true/false flag" : "a list of choices";
@@ -59,3 +61,4 @@ export function getPlayerIdsFromBinding(bindings: Bindings, name: string): Resul
     }
     return goodResult(ids);
 }
+

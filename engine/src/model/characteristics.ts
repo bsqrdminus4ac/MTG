@@ -51,6 +51,12 @@ export function hasCardType(state: GameState, obj: ObjectId, type: CardType): bo
     return chars.types.includes(type);
 }
 
+export function hasPermanentType(state: GameState, obj: ObjectId): boolean {
+    const chars = getCharacteristics(state, obj);
+    if (!chars) return false;
+    return chars.types.some(isPermanentType);
+}
+
 export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot | undefined {
     const obj = state.objects[id];
     const chars = getCharacteristics(state, id);

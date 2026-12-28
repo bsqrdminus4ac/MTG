@@ -164,4 +164,97 @@ export const reapersTally = instant({
     ],
 });
 
-export const TRIGGER_TEST_CARDS: readonly CardDefinition[] = [visionarySprite, reclamation, cask, slowInsight, eveningMeal, reapersTally];
+export const briefExile = instant({
+    name: "Brief Exile",
+    cost: "1W",
+    abilities: [
+        {
+            kind: "spell",
+            targets: [{ filter: permanentOfType(["Creature"]), minCount: 1, maxCount: 1 }],
+            effects: [
+                { kind: "exile", target: { kind: "target", spec: 0 }, bindAs: "exiled" },
+                {
+                    kind: "createDelayedTrigger",
+                    template: {
+                        trigger: {
+                            event: "stepStarted",
+                            when: {
+                                kind: "stepStarted",
+                                step: "end",
+                            },
+                        },
+                        effects: [{ kind: "moveToBattlefield", target: { kind: "bound", name: "exiled" } }],
+                        text: "Return it to the battlefield under its owner's control at the beginning of the next end step.",
+                    },
+                },
+            ],
+            text: "Exile target creature. Return it to the battlefield under its owner's control at the beginning of the next end step.",
+        },
+    ],
+});
+
+export const recklessSurge = instant({
+    name: "Reckless Surge",
+    cost: "R",
+    abilities: [
+        {
+            kind: "spell",
+            targets: [{ filter: permanentOfType(["Creature"]), minCount: 1, maxCount: 1 }],
+            effects: [
+                {
+                    kind: "applyContinuousEffect",
+                    template: { affects: { kind: "target", target: { kind: "target", spec: 0 } }, duration: "untilEndOfTurn", modifications: [{ kind: "modifyPT", power: 3, toughness: 0 }] },
+                },
+                {
+                    kind: "createDelayedTrigger",
+                    capture: { buffed: { kind: "target", spec: 0 } },
+                    template: {
+                        trigger: {
+                            event: "stepStarted",
+                            when: {
+                                kind: "stepStarted",
+                                step: "end",
+                            },
+                        },
+                        effects: [{ kind: "sacrifice", target: { kind: "bound", name: "buffed" } }],
+                        text: "Sacrifice it at the beginning of the next end step.",
+                    },
+                },
+            ],
+            text: "Target creature gets +3/+0 until end of turn. Sacrifice it at the beginning of the next end step.",
+        },
+    ],
+});
+
+export const lastWords = instant({
+    name: "Last Words",
+    cost: "B",
+    abilities: [
+        {
+            kind: "spell",
+            targets: [{ filter: permanentOfType(["Creature"]), minCount: 1, maxCount: 1 }],
+            effects: [
+                {
+                    kind: "createDelayedTrigger",
+                    capture: { targeted: { kind: "target", spec: 0 } },
+                    template: {
+                        trigger: {
+                            event: "cardMoved",
+                            when: {
+                                kind: "cardMoved",
+                                from: "battlefield",
+                                to: "graveyard",
+                                object: { kind: "isBound", as: "targeted" },
+                            },
+                        },
+                        effects: [{ kind: "draw", who: YOU, count: 2 }],
+                        text: "When that creature dies this turn, draw two cards.",
+                    },
+                },
+            ],
+            text: "Choose target creature. When that creature dies this turn, draw two cards.",
+        },
+    ],
+});
+
+export const TRIGGER_TEST_CARDS: readonly CardDefinition[] = [visionarySprite, reclamation, cask, slowInsight, eveningMeal, reapersTally, briefExile, recklessSurge, lastWords];

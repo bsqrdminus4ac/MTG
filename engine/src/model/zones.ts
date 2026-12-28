@@ -47,15 +47,7 @@ export interface MoveResult {
  * Moves an object to another zone. Per CR 400.7 it becomes a brand-new object:
  * new id, fresh timestamp, and no memory of damage, counters, or tapped status.
  */
-export function moveObject(
-    state: GameState,
-    id: ObjectId,
-    to: Zone,
-    cause: ZoneChangeCause,
-    snapshot?: ObjectSnapshot,
-    entersWith?: EnteringState,
-    inputEvents?: readonly GameEvent[],
-): MoveResult | null {
+export function moveObject(state: GameState, id: ObjectId, to: Zone, cause: ZoneChangeCause, snapshot?: ObjectSnapshot, entersWith?: EnteringState): MoveResult | null {
     const obj = state.objects[id];
     if (!obj) return null;
     const before = obj.zone === "battlefield" || obj.zone === "graveyard" ? snapshot || snapshotObject(state, id) : undefined;
@@ -88,6 +80,7 @@ export function moveObject(
     next = {
         ...next,
         objects: withEntry(without(next.objects, id), newId, moved),
+        moveResults: (next.moveResults ?? new Map()).set(id, newId),
     };
 
     const effectResult = handleContinuousEffectsOnMove(next, id, obj.zone);
@@ -110,7 +103,6 @@ export function moveObject(
     });
     events.push(...addExtraMoveEvents(player, obj.zone, to, cause, id, newId, getCardName(next, newId)));
     events.push(...effectResult.events);
-
     return {
         state: next,
         newId,

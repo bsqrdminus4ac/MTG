@@ -38,7 +38,8 @@ export type ObjectLeaf =
     | Readonly<{ kind: "hasKeyword"; keyword: Keyword }>
     | Readonly<{ kind: "controlledBy"; who: "you" | "opponent" }>
     | Readonly<{ kind: "inZone"; zone: Zone }>
-    | Readonly<{ kind: "isSource" }>;
+    | Readonly<{ kind: "isSource" }>
+    | Readonly<{ kind: "isBound"; as: string }>;
 
 export type ObjectPredicate = Predicate<ObjectLeaf>;
 

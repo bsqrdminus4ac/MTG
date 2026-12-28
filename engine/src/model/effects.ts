@@ -1,13 +1,14 @@
 import { capitalize, type OfKind } from "../core/util";
 import type { Ability, DelayedTriggerTemplate } from "./abilities";
+import type { Binding, Bindings } from "./bindings";
 import type { AppliedEffect, Duration, ResolvedAppliedEffect } from "./continuous";
 import type { ProposedEvent } from "./events";
 import type { RulesModKey } from "./ids";
 import type { ManaType } from "./mana";
 import type { Comparison, ObjectPredicate, PlayerPredicate, Predicate, StackPredicate } from "./predicates";
 import type { EnterWithAction } from "./replacement";
-import type { Binding, Bindings, EvalScope, ObjectSnapshot, Target } from "./state";
-import { DAMAGEABLE_TYPES, type PermanentType } from "./vocabulary";
+import type { EvalScope, ObjectSnapshot, Target } from "./state";
+import { DAMAGEABLE_TYPES, type PermanentType, type Zone } from "./vocabulary";
 
 export type BindingRef = { kind: "bound"; name: string };
 
@@ -56,15 +57,22 @@ type ControlFlowEffect =
     | Readonly<{ kind: "forEach"; over: EffectTarget; as: string; body: readonly Effect[] }>
     | Readonly<{ kind: "askYesNo"; who: EffectTarget; prompt: string; bindAs: string }>;
 
+export type MoveEffect =
+    | Readonly<{ kind: "destroy"; target: EffectTarget; bindAs?: string }>
+    | Readonly<{ kind: "sacrifice"; target: EffectTarget; bindAs?: string }>
+    | Readonly<{ kind: "exile"; target: EffectTarget; bindAs?: string }>
+    | Readonly<{ kind: "moveToBattlefield"; target: EffectTarget; bindAs?: string }>
+    | Readonly<{ kind: "moveToHand"; target: EffectTarget; bindAs?: string }>
+    | Readonly<{ kind: "discard"; cards: BindingRef; bindAs?: string }>;
+
 export type PrimitiveEffect =
+    | MoveEffect
     | Readonly<{ kind: "draw"; who: EffectTarget; count: Amount }>
     | Readonly<{ kind: "damage"; to: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "gainLife"; who: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "loseLife"; who: EffectTarget; amount: Amount }>
     | Readonly<{ kind: "payLife"; amount: Amount }>
-    | Readonly<{ kind: "destroy"; target: EffectTarget }>
     | Readonly<{ kind: "addMana"; mana: { kind: "mana"; type: ManaType } | BindingRef; amount: Amount }> // Eventually this should support adding multiple types in different amounts in a single event
-    | Readonly<{ kind: "discard"; cards: BindingRef }>
     | Readonly<{ kind: "applyContinuousEffect"; template: AppliedEffect }>
     | Readonly<{
           kind: "createDelayedTrigger";
@@ -87,17 +95,28 @@ export type PrimitiveEffectOperation =
 
 export type PrimitiveEffectProposal = { kind: "inline"; operation: PrimitiveEffectOperation } | { kind: "proposed"; event: ProposedEvent };
 
+export const moveEffectDestinations = {
+    destroy: "graveyard",
+    sacrifice: "graveyard",
+    exile: "exile",
+    moveToBattlefield: "battlefield",
+    moveToHand: "hand",
+    discard: "graveyard",
+} satisfies Record<MoveEffect["kind"], Zone>;
+
 export const primitiveEffectKinds = {
-    draw: true,
-    damage: true,
-    gainLife: true,
-    loseLife: true,
-    payLife: true,
-    destroy: true,
-    addMana: true,
-    discard: true,
-    applyContinuousEffect: true,
-    createDelayedTrigger: true,
+    ...{
+        draw: true, // Draw is not a normal move effect since each draw instance is considered separately
+        damage: true,
+        gainLife: true,
+        loseLife: true,
+        payLife: true,
+
+        addMana: true,
+        applyContinuousEffect: true,
+        createDelayedTrigger: true,
+    },
+    ...moveEffectDestinations,
 } satisfies Record<PrimitiveEffect["kind"], unknown>;
 
 export type EnterWithEffect = Readonly<{ kind: "enterWith"; changes: EnterWithAction }>;
@@ -113,6 +132,7 @@ type InternalEffect = Readonly<{ kind: "setBinding"; bindAs: string; value: Bind
 
 export type Effect = ControlFlowEffect | PrimitiveEffect | InternalEffect | EnterWithEffect;
 
+export const isMoveEffect = (effect: Effect): effect is MoveEffect => Object.hasOwn(moveEffectDestinations, effect.kind);
 export const isPrimitiveEffect = (effect: Effect): effect is PrimitiveEffect => Object.hasOwn(primitiveEffectKinds, effect.kind);
 
 export function abilityText(ability: Ability, sourceName: string): string {

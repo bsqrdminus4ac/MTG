@@ -1,9 +1,10 @@
 import type { DelayedTrigger } from "./abilities";
+import type { Bindings } from "./bindings";
 import type { ContinuousEffect } from "./continuous";
 import { type ObjectId, type PlayerId, type RulesModKey, type StackId } from "./ids";
 import type { ManaType } from "./mana";
 import type { ReplacementModification } from "./replacement";
-import type { AttackableTarget, Bindings, ObjectSnapshot, Target } from "./state";
+import type { AttackableTarget, ObjectSnapshot, Target } from "./state";
 import type { Step, Zone } from "./vocabulary";
 import type { EnteringState } from "./zones";
 

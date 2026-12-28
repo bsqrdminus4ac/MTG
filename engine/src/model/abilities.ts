@@ -1,10 +1,11 @@
 import type { OfKind } from "../core/util";
+import type { Bindings } from "./bindings";
 import type { Duration, StaticEffect } from "./continuous";
 import type { Cost } from "./costs";
 import type { Condition, Effect, TargetSpec } from "./effects";
 import type { DelayedTriggerId, EffectId, ObjectId, PlayerId } from "./ids";
 import type { EventLeaves, Predicate, TriggerEvent } from "./predicates";
-import type { Bindings, ObjectSnapshot } from "./state";
+import type { ObjectSnapshot } from "./state";
 import type { Keyword, Zone } from "./vocabulary";
 
 export type Ability =

@@ -1,13 +1,13 @@
 import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
 import { assertNever, omitUndefined, withEntry } from "../core/util";
-import { getCardName, snapshotObject } from "../model/characteristics";
+import { getChoiceBinding, getObjectIdsFromBinding, type Bindings } from "../model/bindings";
+import { getCardName, hasPermanentType, snapshotObject } from "../model/characteristics";
 import type { ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext, EffectTarget, PlayerRef, PrimitiveEffect, PrimitiveEffectOperation, PrimitiveEffectProposal } from "../model/effects";
 import type { ProposedEvent } from "../model/events";
 import type { PlayerId } from "../model/ids";
 import type { ManaType } from "../model/mana";
-import { getRemainingPlayersInTurnOrder, type Bindings, type GameState, type Target } from "../model/state";
-import { getChoiceBinding, getObjectIdsFromBinding } from "./bindings";
+import { getRemainingPlayersInTurnOrder, type GameState, type Target } from "../model/state";
 import { resolveAmount } from "./conditions";
 import { addContinuousEffect } from "./continuousEffects";
 import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";
@@ -79,12 +79,83 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             return withTargets(state, ctx, effect.target, (targets) => {
                 const proposed: PrimitiveEffectProposal[] = [];
                 for (const target of targets) {
-                    if (target.kind === "object")
+                    if (target.kind === "object") {
+                        const obj = state.objects[target.id];
+                        if (!obj) continue;
                         proposed.push({
                             kind: "proposed",
                             event: { kind: "zoneChange", object: target.id, from: "battlefield", to: "graveyard", cause: { kind: "destroy", source: ctx.sourceDescription } },
                         });
-                    else return fail("Destroying non-permanents has not been implemented yet");
+                    } else return fail("Destroying non-permanents has not been implemented yet");
+                }
+                return goodResult(proposed);
+            });
+        }
+        case "sacrifice": {
+            return withTargets(state, ctx, effect.target, (targets) => {
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind === "object") {
+                        const obj = state.objects[target.id];
+                        if (!obj) continue;
+                        proposed.push({
+                            kind: "proposed",
+                            event: { kind: "zoneChange", object: target.id, from: "battlefield", to: "graveyard", cause: { kind: "sacrifice", source: ctx.sourceDescription } },
+                        });
+                    } else return fail("Only permanents can be sacrificed");
+                }
+                return goodResult(proposed);
+            });
+        }
+        case "exile": {
+            return withTargets(state, ctx, effect.target, (targets) => {
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind === "object") {
+                        const obj = state.objects[target.id];
+                        if (!obj) continue;
+                        proposed.push({
+                            kind: "proposed",
+                            event: { kind: "zoneChange", object: target.id, from: obj.zone, to: "exile", cause: { kind: "effect" } },
+                        });
+                    } else return fail("Only permanents can be exiled");
+                }
+                return goodResult(proposed);
+            });
+        }
+        case "moveToBattlefield": {
+            return withTargets(state, ctx, effect.target, (targets) => {
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind === "object") {
+                        const obj = state.objects[target.id];
+                        if (!obj) continue;
+                        if (!hasPermanentType(state, target.id)) return fail("Only permanents can be put on the battlefield");
+                        proposed.push({
+                            kind: "proposed",
+                            event: { kind: "zoneChange", object: target.id, from: obj.zone, to: "battlefield", cause: { kind: "effect" } },
+                        });
+                    } else return fail("Only permanents can be put on the battlefield");
+                }
+                return goodResult(proposed);
+            });
+        }
+        case "moveToHand": {
+            return withTargets(state, ctx, effect.target, (targets) => {
+                const proposed: PrimitiveEffectProposal[] = [];
+                for (const target of targets) {
+                    if (target.kind == "object") {
+                        const obj = state.objects[target.id];
+                        if (!obj) continue;
+                        proposed.push({
+                            kind: "proposed",
+                            event: { kind: "zoneChange", object: target.id, from: obj.zone, to: "hand", cause: { kind: "effect" } },
+                        });
+                    } else if (target.kind === "stackEntry") {
+                        return fail("Returning spells on the stack to hand has not been implemented yet");
+                    } else {
+                        return fail("Only cards can be put in hand");
+                    }
                 }
                 return goodResult(proposed);
             });

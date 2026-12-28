@@ -1,12 +1,13 @@
 import { applySequentially, ask, done, fail, type ApplyResult } from "../core/result";
 import { assertNever, clearStateProperty, pushValue, withEntry } from "../core/util";
+import { type Binding } from "../model/bindings";
 import type { ReplacementData } from "../model/continuous";
 import { chooseOne, nullChoice, yesNo, type Choice, type ReplacementContinuation, type ResolvedAnswer } from "../model/decisions";
 import type { EffectContext } from "../model/effects";
 import type { GameEvent, ProposedEvent, ZoneChangeCause } from "../model/events";
 import { nextID, type ObjectId, type PlayerId, type ReplacementBatchId } from "../model/ids";
 import type { ReplacementResult } from "../model/replacement";
-import { getRemainingPlayersInTurnOrder, type Binding, type GameState, type ObjectSnapshot, type ReplacementInProgress } from "../model/state";
+import { getRemainingPlayersInTurnOrder, type GameState, type ObjectSnapshot, type ReplacementInProgress } from "../model/state";
 import type { Zone } from "../model/vocabulary";
 import type { EnteringState } from "../model/zones";
 import { executeFinalProposedEvent } from "../rules/effects";
