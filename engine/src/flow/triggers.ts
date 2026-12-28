@@ -1,17 +1,18 @@
 import { fail, ok, type ApplyResult } from "../core/result";
+import { clearStateProperty, omitUndefined } from "../core/util";
 import { chooseMany, orderingDecision, triggerChoice, type Choice } from "../model/decisions";
 import { abilityText } from "../model/effects";
 import type { GameEvent } from "../model/events";
 import type { PlayerId } from "../model/ids";
 import { getRemainingPlayersInTurnOrder, type EvalScope, type GameState, type PendingTrigger, type Target } from "../model/state";
 import { openDecision } from "../rules/pending";
-import { pushTriggerEntry } from "../rules/stack";
+import { pushTriggerEntry, type NewStackEntry } from "../rules/stack";
 import { buildTargetOptions, buildTargetPrompt, getLegalTargets } from "../rules/targeting";
 import { describeTrigger } from "../rules/triggers";
 import { givePriorityToActivePlayer } from "./priority";
 
 export function placePendingTriggers(state: GameState, events: readonly GameEvent[]): ApplyResult {
-    let currentState: GameState = { ...state, placingTriggers: null };
+    let currentState = clearStateProperty(state, "placingTriggers");
     if (Object.keys(currentState.pendingTriggers).length === 0) {
         return currentState.pending ? givePriorityToActivePlayer({ ...currentState, pending: null }, events) : ok(currentState, events);
     }
@@ -67,29 +68,33 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
         const [nextTrigger, ...remainingTriggers] = currentState.placingTriggers.queue;
         currentState = { ...currentState, placingTriggers: { queue: remainingTriggers } };
         if (!nextTrigger) return placePendingTriggers(currentState, events); // Move on to the next player's pending triggers
-        currentTriggerInfo = { targets: [], targetSpecsSelected: new Array(nextTrigger.ability.targets.length).fill(false), trigger: nextTrigger };
+        currentTriggerInfo = nextTrigger.ability.targets
+            ? { targets: [], targetSpecsSelected: new Array(nextTrigger.ability.targets.length).fill(false), trigger: nextTrigger }
+            : { trigger: nextTrigger };
         currentState = { ...currentState, placingTriggers: { ...currentState.placingTriggers!, currentTrigger: currentTriggerInfo } };
     }
-    const nextSpecIndex = currentTriggerInfo.targetSpecsSelected.indexOf(false);
+    const nextSpecIndex = currentTriggerInfo.targetSpecsSelected ? currentTriggerInfo.targetSpecsSelected.indexOf(false) : -1;
     const triggerDesc = describeTrigger(currentState, currentTriggerInfo.trigger);
 
-    if (nextSpecIndex === -1) {
+    if (!currentTriggerInfo.trigger.ability.targets || nextSpecIndex === -1) {
         currentState = { ...currentState, placingTriggers: { queue: currentState.placingTriggers!.queue } }; // Remove currentTrigger from placingTriggers
-        currentState = pushTriggerEntry(currentState, {
+        let entry: NewStackEntry = {
             kind: "ability",
             ability: currentTriggerInfo.trigger.ability,
             bindings: currentTriggerInfo.trigger.bindings,
             controller: currentTriggerInfo.trigger.controlller,
             source: currentTriggerInfo.trigger.lki.id,
             sourceSnapshot: currentTriggerInfo.trigger.lki,
-            targets: currentTriggerInfo.targets,
-        });
+        };
+        entry = { ...entry, ...omitUndefined({ targets: currentTriggerInfo.targets }) };
+
+        currentState = pushTriggerEntry(currentState, entry);
         const triggerEvent: GameEvent = {
             type: "abilityTriggered",
             player: currentTriggerInfo.trigger.controlller,
             abilitySourceLki: currentTriggerInfo.trigger.lki,
             description: abilityText(currentTriggerInfo.trigger.ability, currentTriggerInfo.trigger.lki.chars.name),
-            targets: currentTriggerInfo.targets.flat(),
+            targets: currentTriggerInfo.targets ? currentTriggerInfo.targets.flat() : null,
         };
         return selectTargetOptions(currentState, [...events, triggerEvent]); // Move on to next trigger in placingTriggers queue
     } else {
@@ -142,9 +147,11 @@ export function applyTriggerTargetingDecision(state: GameState, answer: readonly
 }
 
 function applyTriggerTargetSelections(state: GameState, targets: Target[]): ApplyResult {
-    if (!state.placingTriggers || !state.placingTriggers.currentTrigger) return fail("No triggers are being placed");
-    if (state.placingTriggers.currentTrigger.targetSpecsSelected.length === 0) return fail("Selected targets with no target specification defined for the selected trigger");
-    const currentTrigger = state.placingTriggers.currentTrigger;
+    const currentTrigger = state.placingTriggers?.currentTrigger;
+    if (!currentTrigger) return fail("No triggers are being placed");
+
+    if (!currentTrigger.targets || !currentTrigger.targetSpecsSelected) return fail("Selected targets with no target specification defined for the selected trigger");
+
     const selectedSpecIndex = currentTrigger.targetSpecsSelected.indexOf(false);
     const newSpecs = [...currentTrigger.targetSpecsSelected.slice(0, selectedSpecIndex), true, ...currentTrigger.targetSpecsSelected.slice(selectedSpecIndex + 1)];
     const nextState: GameState = {

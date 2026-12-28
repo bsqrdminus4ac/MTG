@@ -1,4 +1,5 @@
 import { type ApplyResult, fail, ok } from "../core/result";
+import { clearStateProperty } from "../core/util";
 import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
 import { priorityDecision, type PriorityOption } from "../model/decisions";
 import type { GameEvent } from "../model/events";
@@ -77,7 +78,14 @@ export function stabilize(
 
 export function resumeStabilization(state: GameState, events: readonly GameEvent[]): ApplyResult {
     if (!state.stabilization) return fail("No stabilization to resume");
-    return grantPriority({ ...state, stabilization: null }, [...state.stabilization.pendingEvents, ...events], state.stabilization.priorityHolder, 0, state.stabilization.checkedEventCount, true);
+    return grantPriority(
+        clearStateProperty(state, "stabilization"),
+        [...state.stabilization.pendingEvents, ...events],
+        state.stabilization.priorityHolder,
+        0,
+        state.stabilization.checkedEventCount,
+        true,
+    );
 }
 
 export function grantPriority(state: GameState, events: readonly GameEvent[], holder: PlayerId, consecutivePasses: number, checkedEventCount = 0, changesMade = false): ApplyResult {

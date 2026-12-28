@@ -1,5 +1,5 @@
 import { ask, done, fail, ok, type ApplyResult, type FlowResult } from "../core/result";
-import { withEntry } from "../core/util";
+import { clearStateProperty, withEntry } from "../core/util";
 import type { AbilityRef, ActivatableAbilityInfo } from "../model/abilities";
 import { snapshotObject } from "../model/characteristics";
 import type { Choice, Decision, ResolvedAnswer } from "../model/decisions";
@@ -157,7 +157,7 @@ export function activateManaAbility(state: GameState, player: PlayerId, source: 
     if (!found.ok) return fail(found.error);
     const { ability } = found.value;
     if (!ability.isManaAbility) return fail("That isn't a mana ability");
-    if (ability.targets.length > 0) return fail("Mana abilities can't have targets");
+    if (ability.targets && ability.targets.length > 0) return fail("Mana abilities can't have targets");
 
     const sourceSnapshot = snapshotObject(state, source); // BEFORE costs: sacrifice moves the source
     if (!sourceSnapshot) return fail("That object is gone");
@@ -335,9 +335,9 @@ export function finishManaAbilityResolution(state: GameState): ApplyResult {
     events.push(...next.events);
 
     if (next.state.casting) {
-        return payManaOptions({ ...next.state, resolvingMana: null, casting: { ...next.state.casting, events: [...next.state.casting.events, ...events] } });
+        return payManaOptions({ ...clearStateProperty(next.state, "resolvingMana"), casting: { ...next.state.casting, events: [...next.state.casting.events, ...events] } });
     } else {
-        return grantPriority({ ...next.state, resolvingMana: null, priority: { holder: resolving.player, consecutivePasses: 0 } }, events, resolving.player, 0);
+        return grantPriority({ ...clearStateProperty(next.state, "resolvingMana"), priority: { holder: resolving.player, consecutivePasses: 0 } }, events, resolving.player, 0);
     }
 }
 

@@ -168,7 +168,7 @@ describe("state-based action LKI", () => {
         expect(result.events).toContainEqual({ type: "lostTheGame", player: alice, cause: "having 0 or less life" });
         expect(result.events).toContainEqual({ type: "wonTheGame", player: bob });
         expect(result.state.pending).toBeNull();
-        expect(result.state.replacement).toBeNull();
+        expect(result.state.replacement).toBeUndefined();
         expect(result.state.battlefield).toContain(creatureOnBattlefield.newId);
         expect(result.events).not.toContainEqual(expect.objectContaining({ type: "cardMoved", oldId: creatureOnBattlefield.newId }));
     });

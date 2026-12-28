@@ -634,7 +634,7 @@ describe("spell resolution with multiple target specs", () => {
         const result = mustResolve(state);
 
         expect(result.state.players[bob]?.life).toBe(20);
-        expect(result.state.resolving).toBeNull();
+        expect(result.state.resolving).toBeUndefined();
         expect(result.state.stack).toHaveLength(0);
         expect(result.state.players[alice]?.graveyard).toHaveLength(1);
         expect(result.state.objects[fixture.spell]).toBeUndefined();

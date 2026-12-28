@@ -92,14 +92,12 @@ export const slowInsight = instant({
     abilities: [
         {
             kind: "spell",
-            targets: [],
             effects: [
                 {
                     kind: "createDelayedTrigger",
                     template: {
                         trigger: { event: "stepStarted", when: { kind: "stepStarted", step: "upkeep" } },
                         effects: [{ kind: "draw", who: YOU, count: 1 }],
-                        targets: [],
                         text: "Draw a card at the beginning of the next upkeep.",
                     },
                 },
@@ -115,14 +113,12 @@ export const eveningMeal = instant({
     abilities: [
         {
             kind: "spell",
-            targets: [],
             effects: [
                 {
                     kind: "createDelayedTrigger",
                     template: {
                         trigger: { event: "stepStarted", when: { kind: "stepStarted", step: "end" } },
                         effects: [{ kind: "gainLife", who: YOU, amount: 3 }],
-                        targets: [],
                         text: "At the beginning of the next end step, you gain 3 life.",
                     },
                 },
@@ -157,7 +153,6 @@ export const reapersTally = instant({
                             },
                         },
                         effects: [{ kind: "draw", who: YOU, count: 1 }],
-                        targets: [],
                         text: "Until end of turn, whenever a creature dies, draw a card.",
                     },
                     until: "untilEndOfTurn",

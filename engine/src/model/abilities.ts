@@ -10,12 +10,12 @@ import type { Keyword, Zone } from "./vocabulary";
 export type Ability =
     | Readonly<{ kind: "keyword"; keyword: Keyword }>
     /** The text of an instant or sorcery. */
-    | Readonly<{ kind: "spell"; targets: TargetSpec[]; effects: readonly Effect[]; text: string }>
+    | Readonly<{ kind: "spell"; targets?: TargetSpec[]; effects: readonly Effect[]; text: string }>
     | Readonly<{
           kind: "activated";
           cost: Cost;
           isManaAbility?: boolean; // mana abilities don't use the stack (CR 605)
-          targets: TargetSpec[];
+          targets?: TargetSpec[];
           effects: readonly Effect[];
           activateableZones: readonly Zone[];
           timingRestriction: "sorcerySpeed" | "instantSpeed";
@@ -24,7 +24,7 @@ export type Ability =
     | Readonly<{
           kind: "triggered";
           trigger: EventTrigger;
-          targets: TargetSpec[];
+          targets?: TargetSpec[];
           effects: readonly Effect[];
           triggerableZones: readonly Zone[];
           isManaAbility?: boolean; // If a triggered ability caused by a mana ability has no target and itself adds mana, it is also a mana ability

@@ -28,13 +28,15 @@ export function checkCastable(state: GameState, player: PlayerId, card: ObjectId
     if (cantCastDueToRestriction(state, player, card)) return badResult("An ability prevents you from casting that card right now");
 
     // 3. targets (iterates objects)
-    if (!hasEnoughTargets(state, { controller: player, source: card, bindings: {} }, spell.targets)) return badResult("There aren't enough legal targets");
+    if (spell.targets && !hasEnoughTargets(state, { controller: player, source: card, bindings: {} }, spell.targets)) return badResult("There aren't enough legal targets");
 
     // 4. mana (recursive search, so last)
     let minTargetBindings: Bindings = {};
-    for (const [i, spec] of spell.targets.entries()) {
-        // Assumes costs only ever increase with number of targets, so we evaluate castability as if the min number of targets were selected
-        minTargetBindings = withEntry(minTargetBindings, `target.${i}`, spec.minCount);
+    if (spell.targets) {
+        for (const [i, spec] of spell.targets.entries()) {
+            // Assumes costs only ever increase with number of targets, so we evaluate castability as if the min number of targets were selected
+            minTargetBindings = withEntry(minTargetBindings, `target.${i}`, spec.minCount);
+        }
     }
     const scope: EvalScope = { controller: player, source: card, bindings: minTargetBindings };
     const cost = calculateFinalCost(state, scope, spell);
@@ -47,12 +49,15 @@ export function checkActivatable(state: GameState, player: PlayerId, source: Obj
     const abilityInfo = findActivatableAbility(state, player, source, abilityRef);
     if (!abilityInfo.ok) return abilityInfo;
 
-    if (!hasEnoughTargets(state, { controller: player, source, bindings: {} }, abilityInfo.value.ability.targets)) return badResult("There aren't enough legal targets");
+    if (abilityInfo.value.ability.targets && !hasEnoughTargets(state, { controller: player, source, bindings: {} }, abilityInfo.value.ability.targets))
+        return badResult("There aren't enough legal targets");
 
     let minTargetBindings: Bindings = {};
-    for (const [i, spec] of abilityInfo.value.ability.targets.entries()) {
-        // Assumes costs only ever increase with number of targets, so we evaluate castability as if the min number of targets were selected
-        minTargetBindings = withEntry(minTargetBindings, `target.${i}`, spec.minCount);
+    if (abilityInfo.value.ability.targets) {
+        for (const [i, spec] of abilityInfo.value.ability.targets.entries()) {
+            // Assumes costs only ever increase with number of targets, so we evaluate castability as if the min number of targets were selected
+            minTargetBindings = withEntry(minTargetBindings, `target.${i}`, spec.minCount);
+        }
     }
     const scope: EvalScope = { controller: player, source, bindings: minTargetBindings };
     const cost = calculateFinalCost(state, scope, abilityInfo.value.ability);
@@ -65,7 +70,7 @@ export type Pool = "sacrifice" | "discard";
 export type Demand = { component: number; candidates: ReadonlySet<ObjectId>; count: number };
 
 export function getReservedObjects(state: GameState): ReadonlySet<ObjectId> {
-    return state.casting ? new Set(state.casting.costChoices.flat()) : new Set();
+    return state.casting && state.casting.costChoices ? new Set(state.casting.costChoices.flat()) : new Set();
 }
 
 export function couldPayFinalCost(state: GameState, scope: EvalScope, cost: TotalCost, choicesSoFar: readonly (readonly ObjectId[])[], reserved: ReadonlySet<ObjectId> = new Set()): boolean {

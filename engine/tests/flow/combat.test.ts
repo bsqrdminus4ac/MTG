@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { clearStateProperty } from "../../src";
 import { submitAnswer } from "../../src/engine";
 import { beginCombat, beginDeclareBlockers, processCombatDamage, startCombatDamage } from "../../src/flow/combat";
 import { beginResolution } from "../../src/flow/resolution";
@@ -232,18 +233,20 @@ describe("combat damage", () => {
             const lateCreatureCard = resolved.state.players[alice]?.library.find((id) => resolved.state.objects[id]?.definitionId === lateCreature.id);
             if (lateCreatureCard === undefined) throw new Error("Expected the late creature in Alice's library");
             const creatureOnBattlefield = mustMoveToBattlefield(resolved.state, lateCreatureCard);
-            const state: GameState = {
-                ...creatureOnBattlefield.state,
-                turn: { ...creatureOnBattlefield.state.turn, activePlayer: alice, step: "declareAttackers" },
-                combat: null,
-                pending: null,
-            };
+            const state: GameState = clearStateProperty(
+                {
+                    ...creatureOnBattlefield.state,
+                    turn: { ...creatureOnBattlefield.state.turn, activePlayer: alice, step: "declareAttackers" },
+                    pending: null,
+                },
+                "combat",
+            );
 
             const result = beginCombat(state);
 
             expect(result.ok).toBe(true);
             if (!result.ok) return;
-            expect(result.state.combat).toBeNull();
+            expect(result.state.combat).toBeUndefined();
             expect(result.state.pending).toBeNull();
         });
 
@@ -261,18 +264,20 @@ describe("combat damage", () => {
                 },
             ]);
             const { state: initialState } = combatState(attackerDefinition);
-            const state: GameState = {
-                ...initialState,
-                turn: { ...initialState.turn, step: "declareAttackers" },
-                combat: null,
-                pending: null,
-            };
+            const state: GameState = clearStateProperty(
+                {
+                    ...initialState,
+                    turn: { ...initialState.turn, step: "declareAttackers" },
+                    pending: null,
+                },
+                "combat",
+            );
 
             const result = beginCombat(state);
 
             expect(result.ok).toBe(true);
             if (!result.ok) return;
-            expect(result.state.combat).toBeNull();
+            expect(result.state.combat).toBeUndefined();
             expect(result.state.pending).toBeNull();
         });
     });
@@ -570,7 +575,7 @@ describe("combat damage", () => {
 
         expect(waiting.ok).toBe(true);
         if (!waiting.ok || waiting.state.pending?.kind !== "choose") return;
-        expect(waiting.state.combat).toBeNull();
+        expect(waiting.state.combat).toBeUndefined();
         const prevention = waiting.state.pending.options.find((option) => option.label.includes(prevent.name));
         expect(prevention).toBeDefined();
         if (!prevention) return;
@@ -583,10 +588,10 @@ describe("combat damage", () => {
 
         expect(resumed.ok).toBe(true);
         if (!resumed.ok) return;
-        expect(resumed.state.combat).toBeNull();
+        expect(resumed.state.combat).toBeUndefined();
         expect(resumed.state.pending?.kind).toBe("priority");
         expect(resumed.state.pending?.player).toBe(alice);
-        expect(resumed.state.replacement).toBeNull();
+        expect(resumed.state.replacement).toBeUndefined();
         expect(resumed.state.priority?.holder).toBe(alice);
         expect(resumed.state.players[bob]?.life).toBe(20);
     });
@@ -674,8 +679,8 @@ describe("combat damage", () => {
         expect(resumed.ok).toBe(true);
         if (!resumed.ok) return;
         expect(resumed.state.players[alice]?.life).toBe(30);
-        expect(resumed.state.replacement).toBeNull();
-        expect(resumed.state.combat).toBeNull();
+        expect(resumed.state.replacement).toBeUndefined();
+        expect(resumed.state.combat).toBeUndefined();
         expect(resumed.events.filter((event) => event.type === "lifeChanged")).toEqual([
             { type: "lifeChanged", player: alice, delta: 4 },
             { type: "lifeChanged", player: alice, delta: 6 },

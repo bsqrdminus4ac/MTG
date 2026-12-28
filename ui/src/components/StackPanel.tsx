@@ -23,7 +23,7 @@ function StackEntryCard({ state, entry, top }: EntryProps) {
         ["Controller", entry.controller],
         ["Source", `${name} (#${entry.source})`],
         ["Source's current zone", source?.zone ?? "missing"],
-        ["Targets", <NestedList key="targets" items={entry.targets.flatMap((spec) => spec.map((t) => describeTarget(state, t)))} />],
+        ["Targets", <NestedList key="targets" items={entry.targets ? entry.targets.flatMap((spec) => spec.map((t) => describeTarget(state, t))) : []} />],
         ["Effects", <NestedList key="effects" items={effects} />],
         ["Card Text", text],
     ];

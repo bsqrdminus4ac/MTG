@@ -32,7 +32,7 @@ import { type GameState } from "./model/state";
  * the engine decides what is legal (by building the decision), and this validates the reply.
  */
 export function submitAnswer(state: GameState, submission: Submission): ApplyResult {
-    if (state.winner !== null) return fail("The game is over");
+    if (state.winner) return fail("The game is over");
 
     const d = state.pending;
     if (!d) return fail("No decision is waiting");
@@ -73,7 +73,7 @@ export function submitAnswer(state: GameState, submission: Submission): ApplyRes
  * an Action, and answering a priority decision ends up here. Useful for tests and scripted play.
  */
 export function applyAction(state: GameState, action: Action): ApplyResult {
-    if (state.winner !== null) return fail("The game is over");
+    if (state.winner) return fail("The game is over");
     if (state.pending && state.pending.kind !== "priority") return fail("A decision must be answered first");
 
     switch (action.type) {

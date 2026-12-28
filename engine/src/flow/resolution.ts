@@ -1,5 +1,5 @@
 import { ask, fail, isTrue, type ApplyResult } from "../core/result";
-import { withEntry } from "../core/util";
+import { clearStateProperty, withEntry } from "../core/util";
 import { getCharacteristics, isPermanentType, snapshotObject } from "../model/characteristics";
 import type { ResolvedAnswer } from "../model/decisions";
 import type { EffectContext } from "../model/effects";
@@ -21,14 +21,17 @@ export function beginResolution(state: GameState): ApplyResult {
     const next: GameState = { ...state, stack: state.stack.slice(0, -1) };
     let fizzleReason: false | "lackOfTargets" | "interveningIf" = false;
     const targetSpecs = entry.ability.targets;
-    const legalTargets = entry.targets.map((spec, i) =>
-        spec.map((t) => {
-            const targetSpec = targetSpecs[i];
-            if (!targetSpec) return false;
-            const result = isTargetLegal(next, entry, t, targetSpec.filter);
-            return result.ok && result.value;
-        }),
-    );
+    const legalTargets =
+        entry.targets && targetSpecs
+            ? entry.targets.map((spec, i) =>
+                  spec.map((t) => {
+                      const targetSpec = targetSpecs[i];
+                      if (!targetSpec) return false;
+                      const result = isTargetLegal(next, entry, t, targetSpec.filter);
+                      return result.ok && result.value;
+                  }),
+              )
+            : [];
 
     if (legalTargets.some((spec) => spec.length > 0) && !legalTargets.some((spec) => spec.includes(true))) {
         // There was at least one target specified, but no targets were legal - entry fizzles
@@ -81,7 +84,7 @@ export function runResolution(state: GameState, events?: readonly GameEvent[]): 
     const ctx: EffectContext = {
         source: resolving.entry.source,
         controller: resolving.entry.controller,
-        targets: resolving.entry.targets,
+        targets: resolving.entry.targets ?? [],
         legalTargets: resolving.legalTargets, // real check arrives with isTargetLegal
         bindings: resolving.bindings,
         sourceSnapshot: resolving.sourceSnapshot,
@@ -116,7 +119,7 @@ export function handleResolutionDecision(state: GameState, bindAs: string, answe
 export function finishResolution(state: GameState, events: readonly GameEvent[]): ApplyResult {
     const resolving = state.resolving;
     if (!resolving) return fail("Nothing is resolving");
-    let currentState: GameState = { ...state, resolving: null };
+    let currentState = clearStateProperty(state, "resolving");
     const out: GameEvent[] = [...events];
 
     if (resolving.entry.kind === "spell" && currentState.objects[resolving.entry.source]?.zone === "stack") {

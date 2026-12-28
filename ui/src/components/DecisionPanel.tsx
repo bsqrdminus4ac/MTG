@@ -1,10 +1,5 @@
+import { validateAnswer, type Answer, type Decision, type GameState } from "@mtg/engine";
 import { useState } from "react";
-import {
-    validateAnswer,
-    type Answer,
-    type Decision,
-    type GameState,
-} from "@mtg/engine";
 import { describeAction, describeChoiceValue } from "../describe";
 
 interface Row {
@@ -56,20 +51,10 @@ function rowsFor(state: GameState, d: Decision): Row[] {
             }));
             break;
     }
-    return d.onCancel
-        ? [
-              ...rows,
-              { key: "cancel", label: "Cancel", detail: "", isCancel: true },
-          ]
-        : rows;
+    return d.onCancel ? [...rows, { key: "cancel", label: "Cancel", detail: "", isCancel: true }] : rows;
 }
 
-function buildAnswer(
-    d: Decision,
-    rows: readonly Row[],
-    selected: readonly string[],
-    order: readonly number[],
-): Answer | null {
+function buildAnswer(d: Decision, rows: readonly Row[], selected: readonly string[], order: readonly number[]): Answer | null {
     const selectedRows: Row[] = [];
     for (const key of selected) {
         const row = rows.find((candidate) => candidate.key === key);
@@ -81,19 +66,13 @@ function buildAnswer(
     }
     const optionIds = selectedRows.map((row) => row.optionId);
     if (optionIds.some((id) => id === undefined)) return null;
-    const selectedOptionIds = optionIds.filter(
-        (id): id is string => id !== undefined,
-    );
+    const selectedOptionIds = optionIds.filter((id): id is string => id !== undefined);
     const first = selectedOptionIds[0];
     switch (d.kind) {
         case "priority":
-            return first === undefined
-                ? null
-                : { kind: "priority", option: first };
+            return first === undefined ? null : { kind: "priority", option: first };
         case "yesNo":
-            return first === undefined
-                ? null
-                : { kind: "yesNo", value: first === "yes" };
+            return first === undefined ? null : { kind: "yesNo", value: first === "yes" };
         case "choose":
             return { kind: "choose", selected: selectedOptionIds };
         case "order":
@@ -109,39 +88,24 @@ interface FormProps {
 
 function DecisionForm({ state, decision, onSubmit }: FormProps) {
     const [selected, setSelected] = useState<readonly string[]>([]);
-    const [order, setOrder] = useState<readonly number[]>(() =>
-        decision.kind === "order"
-            ? decision.options.map((_, index) => index)
-            : [],
-    );
+    const [order, setOrder] = useState<readonly number[]>(() => (decision.kind === "order" ? decision.options.map((_, index) => index) : []));
     const [dragging, setDragging] = useState<number | null>(null);
     const [dragOver, setDragOver] = useState<number | null>(null);
 
     const rows = rowsFor(state, decision);
     // "Pick exactly one" reads best as radio buttons; anything with a range is checkboxes.
-    const single =
-        decision.kind !== "choose" ||
-        (decision.min === 1 && decision.max === 1);
+    const single = decision.kind !== "choose" || (decision.min === 1 && decision.max === 1);
 
     const answer = buildAnswer(decision, rows, selected, order);
     const check = answer === null ? null : validateAnswer(decision, answer);
     const ready = answer !== null && check !== null && check.ok;
-    const hint =
-        check === null
-            ? "Select an option."
-            : check.ok
-              ? "Ready to submit."
-              : check.error;
+    const hint = check === null ? "Select an option." : check.ok ? "Ready to submit." : check.error;
 
     const toggle = (row: Row, on: boolean) =>
         setSelected((prev) => {
             if (!on) return prev.filter((key) => key !== row.key);
-            const cancelSelected = prev.some(
-                (key) => rows.find((item) => item.key === key)?.isCancel,
-            );
-            return single || row.isCancel || cancelSelected
-                ? [row.key]
-                : [...prev, row.key];
+            const cancelSelected = prev.some((key) => rows.find((item) => item.key === key)?.isCancel);
+            return single || row.isCancel || cancelSelected ? [row.key] : [...prev, row.key];
         });
 
     const moveOption = (fromOption: number, toOption: number) =>
@@ -186,48 +150,29 @@ function DecisionForm({ state, decision, onSubmit }: FormProps) {
                 <ul className="options">
                     {decision.kind === "order" ? (
                         <>
-                            <li className="ordering-instructions">
-                                Drag choices into order, or use the move buttons.
-                            </li>
+                            <li className="ordering-instructions">Drag choices into order, or use the move buttons.</li>
                             {order.map((optionIndex, position) => {
-                                const row = rows.find(
-                                    (candidate) =>
-                                        candidate.optionIndex === optionIndex,
-                                );
+                                const row = rows.find((candidate) => candidate.optionIndex === optionIndex);
                                 if (row === undefined) return null;
                                 return (
                                     <li
                                         key={row.key}
-                                        className={
-                                            dragging === optionIndex
-                                                ? "ordering-dragging"
-                                                : dragOver === optionIndex
-                                                  ? "ordering-over"
-                                                  : undefined
-                                        }
+                                        className={dragging === optionIndex ? "ordering-dragging" : dragOver === optionIndex ? "ordering-over" : undefined}
                                         draggable
                                         onDragStart={(event) => {
-                                            event.dataTransfer.effectAllowed =
-                                                "move";
-                                            event.dataTransfer.setData(
-                                                "text/plain",
-                                                String(optionIndex),
-                                            );
+                                            event.dataTransfer.effectAllowed = "move";
+                                            event.dataTransfer.setData("text/plain", String(optionIndex));
                                             setDragging(optionIndex);
                                         }}
                                         onDragOver={(event) => {
                                             event.preventDefault();
-                                            event.dataTransfer.dropEffect =
-                                                "move";
+                                            event.dataTransfer.dropEffect = "move";
                                             setDragOver(optionIndex);
                                         }}
                                         onDrop={(event) => {
                                             event.preventDefault();
                                             if (dragging !== null) {
-                                                moveOption(
-                                                    dragging,
-                                                    optionIndex,
-                                                );
+                                                moveOption(dragging, optionIndex);
                                             }
                                             setDragging(null);
                                             setDragOver(null);
@@ -238,39 +183,14 @@ function DecisionForm({ state, decision, onSubmit }: FormProps) {
                                         }}
                                     >
                                         <div className="option ordering-option">
-                                            <span className="order-position">
-                                                {position + 1}.
-                                            </span>
-                                            <span className="opt-label">
-                                                {row.label}
-                                            </span>
-                                            {row.detail !== "" && (
-                                                <span className="opt-detail">
-                                                    {row.detail}
-                                                </span>
-                                            )}
+                                            <span className="order-position">{position + 1}.</span>
+                                            <span className="opt-label">{row.label}</span>
+                                            {row.detail !== "" && <span className="opt-detail">{row.detail}</span>}
                                             <span className="order-controls">
-                                                <button
-                                                    type="button"
-                                                    aria-label={`Move ${row.label} up`}
-                                                    disabled={position === 0}
-                                                    onClick={() =>
-                                                        moveBy(optionIndex, -1)
-                                                    }
-                                                >
+                                                <button type="button" aria-label={`Move ${row.label} up`} disabled={position === 0} onClick={() => moveBy(optionIndex, -1)}>
                                                     Move up
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    aria-label={`Move ${row.label} down`}
-                                                    disabled={
-                                                        position ===
-                                                        order.length - 1
-                                                    }
-                                                    onClick={() =>
-                                                        moveBy(optionIndex, 1)
-                                                    }
-                                                >
+                                                <button type="button" aria-label={`Move ${row.label} down`} disabled={position === order.length - 1} onClick={() => moveBy(optionIndex, 1)}>
                                                     Move down
                                                 </button>
                                             </span>
@@ -282,29 +202,9 @@ function DecisionForm({ state, decision, onSubmit }: FormProps) {
                                 .filter((row) => row.isCancel)
                                 .map((row) => (
                                     <li key={row.key}>
-                                        <label
-                                            className={
-                                                selected.includes(row.key)
-                                                    ? "option on"
-                                                    : "option"
-                                            }
-                                        >
-                                            <input
-                                                type="radio"
-                                                name={`decision-${decision.id}`}
-                                                checked={selected.includes(
-                                                    row.key,
-                                                )}
-                                                onChange={(event) =>
-                                                    toggle(
-                                                        row,
-                                                        event.target.checked,
-                                                    )
-                                                }
-                                            />
-                                            <span className="opt-label">
-                                                {row.label}
-                                            </span>
+                                        <label className={selected.includes(row.key) ? "option on" : "option"}>
+                                            <input type="radio" name={`decision-${decision.id}`} checked={selected.includes(row.key)} onChange={(event) => toggle(row, event.target.checked)} />
+                                            <span className="opt-label">{row.label}</span>
                                         </label>
                                     </li>
                                 ))}
@@ -314,30 +214,10 @@ function DecisionForm({ state, decision, onSubmit }: FormProps) {
                             const on = selected.includes(row.key);
                             return (
                                 <li key={row.key}>
-                                    <label
-                                        className={
-                                            on ? "option on" : "option"
-                                        }
-                                    >
-                                        <input
-                                            type={single ? "radio" : "checkbox"}
-                                            name={`decision-${decision.id}`}
-                                            checked={on}
-                                            onChange={(event) =>
-                                                toggle(
-                                                    row,
-                                                    event.target.checked,
-                                                )
-                                            }
-                                        />
-                                        <span className="opt-label">
-                                            {row.label}
-                                        </span>
-                                        {row.detail !== "" && (
-                                            <span className="opt-detail">
-                                                {row.detail}
-                                            </span>
-                                        )}
+                                    <label className={on ? "option on" : "option"}>
+                                        <input type={single ? "radio" : "checkbox"} name={`decision-${decision.id}`} checked={on} onChange={(event) => toggle(row, event.target.checked)} />
+                                        <span className="opt-label">{row.label}</span>
+                                        {row.detail !== "" && <span className="opt-detail">{row.detail}</span>}
                                     </label>
                                 </li>
                             );
@@ -372,18 +252,13 @@ export function DecisionPanel({ state, error, onSubmit }: PanelProps) {
     return (
         <section className="panel decision" aria-label="Decision">
             <h2>Decision</h2>
-            {state.winner !== null ? (
+            {state.winner ? (
                 <p>Game over: {state.winner} wins.</p>
             ) : decision === null ? (
                 <p className="empty">No decision is waiting.</p>
             ) : (
                 // Keyed by decision id so a new question always starts with nothing selected.
-                <DecisionForm
-                    key={decision.id}
-                    state={state}
-                    decision={decision}
-                    onSubmit={onSubmit}
-                />
+                <DecisionForm key={decision.id} state={state} decision={decision} onSubmit={onSubmit} />
             )}
             {error !== null && (
                 <p className="error" role="alert">

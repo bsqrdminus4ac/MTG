@@ -869,14 +869,14 @@ export function describeEvent(state: GameState, e: GameEvent): string {
       case "abilityActivated":
           return (
               `${e.player} activates ${e.abilitySourceLki.chars.name}'s ability (#${e.abilitySourceLki.id}): ${e.description}` +
-              (e.targets.length > 0 ? ` targeting ${e.targets.map((t) => describeTarget(state, t)).join(", ")}` : "")
+              (e.targets && e.targets.length > 0 ? ` targeting ${e.targets.map((t) => describeTarget(state, t)).join(", ")}` : "")
           );
       case "abilityActivateCancelled":
           return `${e.player} cancels activation of ${e.sourceName}'s ability (${e.description})`;
       case "abilityTriggered":
           return (
               `${e.player}'s ${e.abilitySourceLki.chars.name}'s ability triggers (${e.description})` +
-              (e.targets.length > 0 ? ` targeting ${e.targets.map((t) => describeTarget(state, t)).join(", ")}` : "")
+              (e.targets && e.targets.length > 0 ? ` targeting ${e.targets.map((t) => describeTarget(state, t)).join(", ")}` : "")
           );
       case "stackEntryResolved":
           return `${e.entryName} (stack entry #${e.id}) resolves`;

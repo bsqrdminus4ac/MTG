@@ -1,5 +1,5 @@
 import { done, doneFromApply, fail, goodResult, isTrue, ok, type ApplyResult, type FlowResult, type Result } from "../core/result";
-import { assertNever, withEntry } from "../core/util";
+import { assertNever, clearStateProperty, withEntry } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
 import { getCharacteristics, snapshotObject } from "../model/characteristics";
 import type { Cost, CostComponent, NonManaCost, ResolvedCostComponent, TotalCost } from "../model/costs";
@@ -95,7 +95,7 @@ export function startCostPayment(
     sourceSnapshot: ObjectSnapshot,
     ability: AbilityOfKind<"spell" | "activated">,
     cost: TotalCost,
-    costChoices: readonly (readonly ObjectId[])[],
+    costChoices: readonly (readonly ObjectId[])[] | undefined,
     bindings: Bindings,
     resume: "cast" | "mana",
     priorEvents: readonly GameEvent[],
@@ -113,7 +113,7 @@ export function startCostPayment(
             payer: player,
             cost,
             ability,
-            costChoices,
+            costChoices: costChoices ?? [],
             currentCostIndex: 0,
             bufferedEvents: events,
             sourceSnapshot,
@@ -214,9 +214,9 @@ function resumeAfterCostPayment(state: GameState): FlowResult {
     if (!state.costPayment) return fail("No cost payment in progress");
     switch (state.costPayment.resume) {
         case "cast":
-            return done({ ...state, costPayment: null }, state.costPayment.bufferedEvents);
+            return done(clearStateProperty(state, "costPayment"), state.costPayment.bufferedEvents);
         case "mana":
-            return runManaAbilityResolution({...state, costPayment: null}, state.costPayment.bufferedEvents);
+            return runManaAbilityResolution(clearStateProperty(state, "costPayment"), state.costPayment.bufferedEvents);
     }
 }
 

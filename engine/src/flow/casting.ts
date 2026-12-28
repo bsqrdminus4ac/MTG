@@ -1,5 +1,5 @@
 import { done, fail, ok, type ApplyResult, type FlowResult } from "../core/result";
-import { assertNever, withEntry } from "../core/util";
+import { assertNever, clearStateProperty, omitUndefined, withEntry } from "../core/util";
 import { getCardName, getCharacteristics, snapshotObject } from "../model/characteristics";
 import { abilityChoice, chooseMany, chooseOne, yesNo, type Choice } from "../model/decisions";
 import { abilityText, type TargetSpec } from "../model/effects";
@@ -26,31 +26,28 @@ export function beginSpellCast(state: GameState, player: PlayerId, card: ObjectI
     const rollback = state;
     const spellInfo = getCharacteristics(state, card);
     if (!spellInfo) return fail(`Unable to get characteristics of #${card}`);
-    let targetSpecs: boolean[] = [];
     const spell = getAbilityForSpell(spellInfo);
     if (!spell) return fail("This card has no spell abilities to cast");
-    targetSpecs = new Array(spell.targets.length).fill(false);
 
     const moveResult = changeZoneNoReplacement(state, card, "stack", { kind: "cast" });
     if (!moveResult || moveResult.destination !== "stack") return fail("Unable to move the spell to the stack");
+    let casting: CastingInProgress = {
+        player,
+        card: moveResult.newId,
+        originalCard: card,
+        kind: spell.kind,
+        ability: spell,
+        bindings: {},
+        rollback,
+        events: moveResult.events,
+    };
+    if (spell.targets) {
+        casting = { ...casting, targets: [], targetSpecsSelected: new Array(spell.targets.length).fill(false) };
+    }
 
     let castingState: GameState = {
         ...moveResult.state,
-        casting: {
-            player,
-            card: moveResult.newId,
-            originalCard: card,
-            kind: spell.kind,
-            ability: spell,
-            targets: [],
-            targetSpecsSelected: targetSpecs,
-            cost: null,
-            bindings: {},
-            costChoices: [],
-            costChoicesSelected: [],
-            rollback,
-            events: moveResult.events,
-        },
+        casting,
     };
     const castResult = continueCasting(castingState);
     if (!castResult.ok) return castResult;
@@ -59,7 +56,7 @@ export function beginSpellCast(state: GameState, player: PlayerId, card: ObjectI
 
 export function continueCasting(state: GameState): ApplyResult {
     if (!state.casting) return fail("No cast in progress");
-    if (state.casting.targetSpecsSelected.length === 0) {
+    if (!state.casting.targetSpecsSelected || state.casting.targetSpecsSelected.length === 0) {
         // No targets, skip to optional cost selection step
         return chooseOptionalCosts(state);
     } else {
@@ -72,9 +69,10 @@ export function continueCasting(state: GameState): ApplyResult {
 //#region Select Targets
 
 export function selectTargetOptions(state: GameState): ApplyResult {
-    if (!state.casting) return fail("No casting in progress to cancel");
-    if (state.casting.targetSpecsSelected.length === 0) return fail("Entered target selection with no target specification for the selected spell");
     const casting = state.casting;
+    if (!casting) return fail("No casting in progress to cancel");
+    if (!casting.targetSpecsSelected || casting.targetSpecsSelected.length === 0 || !casting.ability.targets)
+        return fail("Entered target selection with no target specification for the selected spell");
     const player = casting.player;
     const card = casting.card;
     const nextSpecIndex = casting.targetSpecsSelected.indexOf(false);
@@ -116,9 +114,11 @@ function maxAffordableCount(state: GameState, casting: CastingInProgress, specIn
     const cap = Math.min(spec.maxCount, legalCount); // legalCount guards "any number" specs
     for (let n = cap; n >= spec.minCount; n--) {
         let bindings = withEntry(casting.bindings, `target.${specIndex}`, n);
-        for (let futureIndex = specIndex + 1; futureIndex < casting.ability.targets.length; futureIndex++) {
-            const futureSpec = casting.ability.targets[futureIndex];
-            if (futureSpec) bindings = withEntry(bindings, `target.${futureIndex}`, futureSpec.minCount);
+        if (casting.ability.targets) {
+            for (let futureIndex = specIndex + 1; futureIndex < casting.ability.targets.length; futureIndex++) {
+                const futureSpec = casting.ability.targets[futureIndex];
+                if (futureSpec) bindings = withEntry(bindings, `target.${futureIndex}`, futureSpec.minCount);
+            }
         }
         const scope = { controller: casting.player, source: casting.card, bindings };
         const cost = calculateFinalCost(state, scope, casting.ability);
@@ -128,9 +128,9 @@ function maxAffordableCount(state: GameState, casting: CastingInProgress, specIn
 }
 
 export function applyTargetSelections(state: GameState, targets: Target[]): ApplyResult {
-    if (!state.casting) return fail("No casting in progress to set targets for");
-    if (state.casting.targetSpecsSelected.length === 0) return fail("Selected targets with no target specification defined for the selected spell");
     const casting = state.casting;
+    if (!casting) return fail("No casting in progress to set targets for");
+    if (!casting.targetSpecsSelected || casting.targetSpecsSelected.length === 0 || !casting.targets) return fail("Selected targets with no target specification defined for the selected spell");
     const selectedSpecIndex = casting.targetSpecsSelected.indexOf(false);
     const newSpecs = [...casting.targetSpecsSelected.slice(0, selectedSpecIndex), true, ...casting.targetSpecsSelected.slice(selectedSpecIndex + 1)];
     const nextState: GameState = {
@@ -241,8 +241,9 @@ function makeCostChoices(state: GameState): ApplyResult {
 
     const player = casting.player;
     const card = casting.card;
-    if (casting.costChoicesSelected.length === 0) {
+    if (!casting.costChoicesSelected || !casting.costChoices) {
         casting.costChoicesSelected = new Array(casting.cost.components.length).fill(false);
+        casting.costChoices = [];
     }
     let nextState: GameState = { ...state, casting };
     const nextChoiceIndex = casting.costChoicesSelected.indexOf(false);
@@ -272,7 +273,7 @@ function makeCostChoices(state: GameState): ApplyResult {
 export function applyCostChoiceDecision(state: GameState, bindAs: string | undefined, selection: readonly Choice[]): ApplyResult {
     if (!state.casting) return fail("No casting in progress to cancel");
     if (!state.casting.cost) return fail("Casting cost has not been locked in yet");
-    if (state.casting.costChoicesSelected.length === 0) return fail("No cost choices need to be made for this cast");
+    if (!state.casting.costChoicesSelected || !state.casting.costChoices) return fail("No cost choices need to be made for this cast");
     const nextChoiceIndex = state.casting.costChoicesSelected.indexOf(false);
     const newSelected = [...state.casting.costChoicesSelected.slice(0, nextChoiceIndex), true, ...state.casting.costChoicesSelected.slice(nextChoiceIndex + 1)];
     const newChoices = selection.flatMap((s) => (s.value.kind === "object" ? s.value.id : []));
@@ -430,7 +431,7 @@ export function payCastingCost(state: GameState, casting: CastingInProgress): Fl
     if (!casting.cost) return done(state, []);
     const snapshot = casting.kind === "spell" ? snapshotObject(state, casting.card) : casting.sourceSnapshot;
     if (!snapshot) return fail("Unable to locate spell");
-    const validationResult = validateCostChoices(state, casting.player, casting.cost, casting.costChoices);
+    const validationResult = validateCostChoices(state, casting.player, casting.cost, casting.costChoices ?? []);
     if (!validationResult.ok) return fail("Casting cost validation failed: " + validationResult.error);
 
     return startCostPayment(state, casting.player, snapshot, casting.ability, casting.cost, casting.costChoices, casting.bindings, "cast", casting.events);
@@ -448,20 +449,20 @@ export function finishCastCommit(state: GameState, events: readonly GameEvent[])
                 kind: castingInfo.kind,
                 ability: castingInfo.ability,
                 source: castingInfo.card,
-                targets: castingInfo.targets,
                 bindings: castingInfo.bindings,
             };
+            entry = { ...entry, ...omitUndefined({ targets: castingInfo.targets }) };
             const spellLki = snapshotObject(state, castingInfo.card);
             if (!spellLki) return fail("Unable to snapshot spell on the stack");
             out.push({
                 type: "spellCast",
                 card: castingInfo.card,
                 player: castingInfo.player,
-                targets: castingInfo.targets.flat(), //TODO: Consider making event layered too
+                targets: castingInfo.targets ? castingInfo.targets.flat() : null, //TODO: Consider making event layered too
                 spellLki: spellLki,
             });
             const stackState = pushStackEntry(state, entry);
-            return grantPriority({ ...stackState, casting: null }, out, castingInfo.player, 0);
+            return grantPriority(clearStateProperty(stackState, "casting"), out, castingInfo.player, 0);
         }
         case "activated": {
             entry = {
@@ -469,19 +470,19 @@ export function finishCastCommit(state: GameState, events: readonly GameEvent[])
                 kind: "ability",
                 ability: castingInfo.ability,
                 source: castingInfo.sourceSnapshot.id,
-                targets: castingInfo.targets,
                 bindings: castingInfo.bindings,
                 sourceSnapshot: castingInfo.sourceSnapshot,
             };
+            entry = { ...entry, ...omitUndefined({ targets: castingInfo.targets }) };
             out.push({
                 type: "abilityActivated",
                 abilitySourceLki: entry.sourceSnapshot,
                 player: castingInfo.player,
-                targets: castingInfo.targets.flat(), //TODO: Consider making event layered too
+                targets: castingInfo.targets ? castingInfo.targets.flat() : null, //TODO: Consider making event layered too
                 description: abilityText(entry.ability, entry.sourceSnapshot.chars.name),
             });
             const stackState = pushStackEntry(state, entry);
-            return grantPriority({ ...stackState, casting: null }, out, castingInfo.player, 0);
+            return grantPriority(clearStateProperty(stackState, "casting"), out, castingInfo.player, 0);
         }
         default:
             return assertNever(castingInfo);

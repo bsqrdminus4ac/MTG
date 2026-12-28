@@ -27,22 +27,19 @@ export function beginActivation(state: GameState, player: PlayerId, source: Obje
     const rollback = state;
     const sourceSnapshot = snapshotObject(state, source);
     if (!sourceSnapshot) return fail("Source object is gone");
-    const targetSpecs = new Array(ability.targets.length).fill(false);
-    const casting: AbilityCast = {
+    let casting: AbilityCast = {
         player,
         card: source,
         kind: ability.kind,
         ability,
-        targets: [],
-        targetSpecsSelected: targetSpecs,
-        cost: null,
-        costChoices: [],
-        costChoicesSelected: [],
         bindings: {},
         rollback,
         sourceSnapshot,
         events: [],
     };
+    if (ability.targets) {
+        casting = { ...casting, targets: [], targetSpecsSelected: new Array(ability.targets?.length).fill(false) };
+    }
     const castResult = continueCasting({ ...state, casting });
     if (!castResult.ok) return castResult;
     return ok(castResult.state, [

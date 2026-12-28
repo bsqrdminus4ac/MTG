@@ -504,7 +504,7 @@ describe("control-flow effects", () => {
             { type: "lifeChanged", player: bob, delta: 1 },
             { type: "lifeChanged", player: alice, delta: 2 },
         ]);
-        expect(result.state.resolving).toBeNull();
+        expect(result.state.resolving).toBeUndefined();
     });
 
     test("runs the else branch when an if condition is false", () => {
@@ -546,7 +546,7 @@ describe("control-flow effects", () => {
             { type: "lifeChanged", player: alice, delta: 2 },
             { type: "lifeChanged", player: alice, delta: 1 },
         ]);
-        expect(result.state.resolving).toBeNull();
+        expect(result.state.resolving).toBeUndefined();
     });
 
     test("mayDo skips its nested effects when declined", () => {
@@ -567,7 +567,7 @@ describe("control-flow effects", () => {
         if (!result.ok) return;
         expect(result.state.players[alice]?.life).toBe(21);
         expect(result.events.filter((event) => event.type === "lifeChanged")).toEqual([{ type: "lifeChanged", player: alice, delta: 1 }]);
-        expect(result.state.resolving).toBeNull();
+        expect(result.state.resolving).toBeUndefined();
     });
 });
 
@@ -646,7 +646,7 @@ describe("player effects", () => {
 
         expect(finalResult.ok).toBe(true);
         if (!finalResult.ok) return;
-        expect(finalResult.state.resolving).toBeNull();
+        expect(finalResult.state.resolving).toBeUndefined();
         expect(finalResult.state.pending).toMatchObject({ kind: "priority", player: alice });
         expect(finalResult.state.players[alice]?.hand).toHaveLength(initialAliceHandSize - 1);
         expect(finalResult.state.players[bob]?.hand).toHaveLength(initialBobHandSize - 1);
@@ -686,7 +686,7 @@ describe("player effects", () => {
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         expect(result.state.players[alice]?.life).toBe(21);
-        expect(result.state.resolving).toBeNull();
+        expect(result.state.resolving).toBeUndefined();
     });
 
     test("rejects a choice answer outside the allowed selection bounds", () => {
@@ -739,7 +739,7 @@ describe("player effects", () => {
         if (!result.ok) return;
         expect(result.state.pending?.kind).toBe("priority");
         expect(result.state.players[alice]?.life).toBe(20);
-        expect(result.state.resolving).toBeNull();
+        expect(result.state.resolving).toBeUndefined();
     });
 
     test("resolution decision stores a binding before running the next effect", () => {

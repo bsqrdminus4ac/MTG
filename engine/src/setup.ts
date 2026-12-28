@@ -69,16 +69,7 @@ export function createGame(definitions: readonly CardDefinition[], setups: reado
         priority: { holder: first.id, consecutivePasses: 0 },
         pending: null,
         nextId: counter,
-        winner: null,
-        casting: null,
-        combat: null,
-        resolving: null,
-        resolvingMana: null,
         pendingTriggers: {},
-        placingTriggers: null,
-        replacement: null,
-        stabilization: null,
-        costPayment: null,
     };
     return withPriorityDecision(state);
 }

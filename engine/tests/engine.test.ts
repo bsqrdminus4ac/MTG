@@ -325,7 +325,7 @@ describe("spell targeting", () => {
         });
 
         if (!canceled.ok) throw new Error(canceled.error);
-        expect(canceled.state.casting).toBeNull();
+        expect(canceled.state.casting).toBeUndefined();
         expect(canceled.state.players[alice]?.hand).toContain(moved.newId);
         expect(canceled.state.objects[moved.newId]?.zone).toBe("hand");
         expect(canceled.state.objects[stackId]).toBeUndefined();
@@ -480,6 +480,8 @@ describe("spell targeting", () => {
 
         if (!first.ok) throw new Error(first.error);
         if (!second.ok) throw new Error(second.error);
+        if (!first.state.casting?.targets) throw new Error("Expected first to have targets");
+        if (!second.state.casting?.targets) throw new Error("Expected second to have targets");
         expect(cast.state.casting?.targets).toEqual([]);
         expect(first.state.casting?.targets[0]).toEqual([{ kind: "player", id: bob }]);
         expect(second.state.casting?.targets[0]).toEqual([{ kind: "player", id: bob }]);

@@ -57,7 +57,7 @@ interface StackEntryBase {
     readonly controller: PlayerId;
     /** For a spell, this is the card object itself (whose zone is "stack"). */
     readonly source: ObjectId;
-    readonly targets: readonly (readonly Target[])[];
+    readonly targets?: readonly (readonly Target[])[];
     readonly bindings: Bindings;
 }
 export interface SpellOnStack extends StackEntryBase {
@@ -131,13 +131,13 @@ export interface CombatInfo {
 interface CastProgress {
     player: PlayerId;
     card: ObjectId; // Moved to the stack as the spell cast starts
-    targets: readonly (readonly Target[])[];
-    targetSpecsSelected: readonly boolean[];
+    targets?: readonly (readonly Target[])[];
+    targetSpecsSelected?: readonly boolean[];
     optionalCostChoices?: readonly Extract<CostComponent, { kind: "optional" }>[];
-    cost: TotalCost | null; // total cost, determined after targets
+    cost?: TotalCost | null; // total cost, determined after targets
     bindings: Bindings;
-    costChoices: readonly (readonly ObjectId[])[];
-    costChoicesSelected: boolean[];
+    costChoices?: readonly (readonly ObjectId[])[];
+    costChoicesSelected?: boolean[];
     rollback: GameState; // state before casting began
     events: readonly GameEvent[]; // buffered until commit
 }
@@ -199,8 +199,8 @@ export interface PlacingTriggersInProgress {
     readonly currentTrigger?: {
         // only while an ability with several target specs is mid-selection
         trigger: PendingTrigger;
-        targets: readonly (readonly Target[])[];
-        targetSpecsSelected: readonly boolean[];
+        targets?: readonly (readonly Target[])[];
+        targetSpecsSelected?: readonly boolean[];
     };
 }
 
@@ -223,7 +223,7 @@ export interface ReplacementInProgress {
     currentChoiceEvent?: ProposedEvent;
     currentChoices?: readonly ReplacementData[];
     resume: ReplacementContinuation;
-    parent: ReplacementInProgress | null; // the batch whose follow-up proposed this one
+    parent?: ReplacementInProgress; // the batch whose follow-up proposed this one
     bufferedEvents: readonly GameEvent[];
 }
 
@@ -261,21 +261,22 @@ export interface GameState {
     readonly priority: PriorityState | null;
     /** The question the engine is waiting on, if any. See decisions.ts. */
     readonly pending: Decision | null;
+    readonly pendingTriggers: Readonly<Partial<Record<PlayerId, PendingTrigger[]>>>;
 
     /** Single counter used to issue ObjectIds, StackIds and Timestamps, so everything is deterministic. */
     readonly nextId: number;
-    readonly winner: PlayerId | null;
 
-    readonly casting: CastingInProgress | null;
-    readonly combat: CombatInProgress | null;
-    readonly resolving: ResolutionInProgress | null;
-    readonly resolvingMana: ManaResolutionInProgress | null;
-    readonly replacement: ReplacementInProgress | null;
-    readonly stabilization: StabilizationInProgress | null;
-    readonly costPayment: CostPaymentInProgress | null;
+    readonly winner?: PlayerId;
 
-    readonly pendingTriggers: Readonly<Partial<Record<PlayerId, PendingTrigger[]>>>;
-    readonly placingTriggers: PlacingTriggersInProgress | null;
+    readonly casting?: CastingInProgress;
+    readonly combat?: CombatInProgress;
+    readonly resolving?: ResolutionInProgress;
+    readonly resolvingMana?: ManaResolutionInProgress;
+    readonly replacement?: ReplacementInProgress;
+    readonly stabilization?: StabilizationInProgress;
+    readonly costPayment?: CostPaymentInProgress;
+
+    readonly placingTriggers?: PlacingTriggersInProgress;
     readonly delayedTriggers?: readonly DelayedTrigger[];
 }
 

@@ -687,7 +687,7 @@ describe("replacement flow", () => {
             answer: { kind: "yesNo", value: true },
         });
         if (!answered.ok) throw new Error(answered.error);
-        expect(answered.state.replacement).toBeNull();
+        expect(answered.state.replacement).toBeUndefined();
         const moved = answered.events.find((event) => event.type === "cardMoved" && event.oldId === creatureCard);
         if (!moved || moved.type !== "cardMoved") throw new Error("Expected the creature to enter the battlefield");
         expect(answered.state.objects[moved.newId]).toMatchObject({ zone: "battlefield", tapped: true });
@@ -768,7 +768,7 @@ describe("replacement flow", () => {
 
         expect(result.state.players[alice]?.drewFromEmptyLibrary).toBe(false);
         expect(result.state.players[alice]?.life).toBe(21);
-        expect(result.state.winner).toBeNull();
+        expect(result.state.winner).toBeUndefined();
         expect(result.events).not.toContainEqual(expect.objectContaining({ type: "cardDrawn", player: alice }));
     });
 
@@ -856,7 +856,7 @@ describe("replacement flow", () => {
 
         if (!resumed.ok) throw new Error(resumed.error);
         expect(resumed.state.players[alice]?.life).toBe(25);
-        expect(resumed.state.replacement).toBeNull();
+        expect(resumed.state.replacement).toBeUndefined();
     });
 });
 

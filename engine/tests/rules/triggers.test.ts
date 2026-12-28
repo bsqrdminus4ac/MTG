@@ -541,7 +541,7 @@ describe("trigger placement", () => {
         expect(triggerEntry?.kind).toBe("ability");
         if (triggerEntry?.kind !== "ability") return;
         expect(triggerEntry.targets).toEqual([[{ kind: "player", id: bob }]]);
-        expect(placed.state.placingTriggers).toBeNull();
+        expect(placed.state.placingTriggers).toBeUndefined();
         expect(placed.state.pending).toMatchObject({ kind: "priority", player: alice });
         expect(placed.state.pending?.id).not.toBe(targeting.state.pending.id);
     });

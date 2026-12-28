@@ -1,5 +1,5 @@
 import { applySequentially, ask, done, fail, type ApplyResult } from "../core/result";
-import { assertNever, pushValue, withEntry } from "../core/util";
+import { assertNever, clearStateProperty, pushValue, withEntry } from "../core/util";
 import type { ReplacementData } from "../model/continuous";
 import { chooseOne, nullChoice, yesNo, type Choice, type ReplacementContinuation, type ResolvedAnswer } from "../model/decisions";
 import type { EffectContext } from "../model/effects";
@@ -50,7 +50,7 @@ export function performCardDraw(state: GameState, player: PlayerId, resume: Repl
 
 export function beginReplacement(state: GameState, events: readonly ProposedEvent[], resume: ReplacementContinuation, priorEvents: readonly GameEvent[] = []): ReplacementResult {
     const [nextState, replacementBatchId] = nextID<ReplacementBatchId>(state);
-    const replacement: ReplacementInProgress = {
+    let replacement: ReplacementInProgress = {
         replacementBatchId,
         pending: [...events],
         ready: [],
@@ -58,8 +58,8 @@ export function beginReplacement(state: GameState, events: readonly ProposedEven
         currentChoices: [],
         bufferedEvents: priorEvents,
         resume,
-        parent: state.replacement,
     };
+    if (state.replacement) replacement = { ...replacement, parent: state.replacement };
     return continueReplacement({ ...nextState, replacement });
 }
 
@@ -77,7 +77,7 @@ export function continueReplacement(state: GameState): ReplacementResult {
             // Run frames on each follow up
             return runReplacementFollowups(result.state, replacement);
         }
-        const finalState = { ...result.state, replacement: replacement.parent };
+        const finalState = replacement.parent ? { ...result.state, replacement: replacement.parent } : clearStateProperty(result.state, "replacement");
         return done(finalState, replacement.bufferedEvents, { resume: replacement.resume });
     }
     const [nextEvent, ...pending] = sortEvents(state, replacement.pending);

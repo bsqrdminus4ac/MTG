@@ -44,15 +44,15 @@ type ObjectEvent =
     | Readonly<{ type: "delayedTriggerExpired"; trigger: DelayedTrigger }>;
 
 type StackEvent =
-    | Readonly<{ type: "spellCast"; player: PlayerId; card: ObjectId; spellLki: ObjectSnapshot; targets: readonly Target[] }>
+    | Readonly<{ type: "spellCast"; player: PlayerId; card: ObjectId; spellLki: ObjectSnapshot; targets: readonly Target[] | null }>
     | Readonly<{ type: "spellCastStart"; player: PlayerId; card: ObjectId; cardName: string }>
     | Readonly<{ type: "spellTargetsSelected"; player: PlayerId; card: ObjectId; cardName: string }>
     | Readonly<{ type: "spellManaPaid"; player: PlayerId; card: ObjectId; cardName: string }>
     | Readonly<{ type: "spellCastCancelled"; player: PlayerId; card: ObjectId; cardName: string }>
     | Readonly<{ type: "abilityActivateStart"; player: PlayerId; abilitySource: ObjectId; sourceName: string; description: string }>
-    | Readonly<{ type: "abilityActivated"; player: PlayerId; abilitySourceLki: ObjectSnapshot; description: string; targets: readonly Target[] }>
+    | Readonly<{ type: "abilityActivated"; player: PlayerId; abilitySourceLki: ObjectSnapshot; description: string; targets: readonly Target[] | null }>
     | Readonly<{ type: "abilityActivateCancelled"; player: PlayerId; abilitySource: ObjectId; sourceName: string; description: string }>
-    | Readonly<{ type: "abilityTriggered"; player: PlayerId; abilitySourceLki: ObjectSnapshot; description: string; targets: readonly Target[] }>
+    | Readonly<{ type: "abilityTriggered"; player: PlayerId; abilitySourceLki: ObjectSnapshot; description: string; targets: readonly Target[] | null }>
     | Readonly<{ type: "stackEntryResolved"; id: StackId; entryName: string }>;
 
 type CombatEvent =

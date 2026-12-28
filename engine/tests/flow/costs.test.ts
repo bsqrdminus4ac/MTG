@@ -138,7 +138,7 @@ function startCostPaymentForTest(
     const castingBase = {
         player,
         targets: [],
-        targetSpecsSelected: ability.targets.map(() => true),
+        targetSpecsSelected: ability.targets ? ability.targets.map(() => true) : [],
         cost,
         bindings: {},
         costChoices,

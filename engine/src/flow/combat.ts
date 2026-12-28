@@ -1,5 +1,5 @@
 import { applySequentially, fail, ok, type ApplyResult } from "../core/result";
-import { withEntry } from "../core/util";
+import { clearStateProperty, withEntry } from "../core/util";
 import { getCardName, hasCardType, hasKeyword, snapshotObject } from "../model/characteristics";
 import { chooseMany, chooseOne, nullChoice, objectChoice, orderingDecision, playerChoice, type Choice } from "../model/decisions";
 import type { GameEvent, ProposedEvent } from "../model/events";
@@ -11,7 +11,7 @@ import { cantAttackDueToRestriction, cantBeBlockedByDueToRestriction, cantBlockD
 import { givePriorityToActivePlayer } from "./priority";
 import { beginReplacement } from "./replacement";
 
-export const isAttacking = (state: GameState, object: ObjectId): boolean => state.combat !== null && state.combat.attackers[object]?.attackTarget !== undefined;
+export const isAttacking = (state: GameState, object: ObjectId): boolean => state.combat !== undefined && state.combat.attackers[object]?.attackTarget !== undefined;
 export const isBlocking = (state: GameState, object: ObjectId): boolean => {
     if (!state.combat) return false;
     for (const info of Object.values(state.combat.attackers)) {
@@ -19,7 +19,7 @@ export const isBlocking = (state: GameState, object: ObjectId): boolean => {
     }
     return false;
 };
-export const isBlocked = (state: GameState, object: ObjectId): boolean => state.combat !== null && (state.combat.attackers[object]?.blockedBy?.length ?? 0) > 0;
+export const isBlocked = (state: GameState, object: ObjectId): boolean => state.combat !== undefined && (state.combat.attackers[object]?.blockedBy?.length ?? 0) > 0;
 
 //#region Declare Attackers
 
@@ -58,7 +58,7 @@ export function applyAttackSelectionDecision(state: GameState, selection: readon
     if (state.turn.step !== "declareAttackers") return fail("Attackers can only be selected during the declare attackers step");
     if (!state.combat) return fail("Can't select attackers before combat has started");
     if (selection.length === 0) {
-        return givePriorityToActivePlayer({ ...state, combat: null }, []);
+        return givePriorityToActivePlayer(clearStateProperty(state, "combat"), []);
     }
     const attackers: Record<ObjectId, CombatInfo> = {};
     for (const choice of selection) {
@@ -78,7 +78,7 @@ export function applyAttackSelectionDecision(state: GameState, selection: readon
                   };
     }
     if (Object.keys(attackers).length === 0) {
-        return givePriorityToActivePlayer({ ...state, combat: null }, []);
+        return givePriorityToActivePlayer(clearStateProperty(state, "combat"), []);
     }
     return chooseAttackTargets({ ...state, combat: { ...state.combat, attackers } });
 }
@@ -430,7 +430,7 @@ export function processCombatDamage(state: GameState, isFirstStrikeStep?: boolea
 
     const snapshots = new Map<ObjectId, ObjectSnapshot>();
     const combatEvents = Object.values(state.combat.attackers).flatMap((attacker) => buildCombatDamageEvents(state, attacker, snapshots, isFirstStrikeStep));
-    const combatResult = beginReplacement({ ...state, combat: null }, combatEvents, { kind: "combatDamage" });
+    const combatResult = beginReplacement(clearStateProperty(state, "combat"), combatEvents, { kind: "combatDamage" });
 
     if (!combatResult.ok || combatResult.status === "waiting") return combatResult;
     else return givePriorityToActivePlayer(combatResult.state, combatResult.events);

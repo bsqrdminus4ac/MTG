@@ -58,3 +58,13 @@ export type OfKind<T extends { kind: string }, K extends T["kind"]> = Extract<T,
 export function pushValue<T>(arr: readonly T[] | undefined, value: T): T[] {
     return [...(arr ?? []), value];
 }
+
+type OptionalKeys<T> = {
+    [K in keyof T]-?: {} extends Pick<T, K> ? K : never;
+}[keyof T];
+
+export function clearStateProperty<S, K extends OptionalKeys<S>>(state: S, key: K): S {
+    const nextState = { ...state };
+    delete nextState[key];
+    return nextState;
+}

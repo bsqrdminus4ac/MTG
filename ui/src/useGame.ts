@@ -126,14 +126,14 @@ function runAutoPass(model: Model): Model {
     let m = model;
     for (let i = 0; i < MAX_AUTO_PASSES; i++) {
         const d = m.state.pending;
-        if (m.state.winner !== null || d === null || d.kind !== "priority") break;
+        if (m.state.winner || d === null || d.kind !== "priority") break;
         const only = d.options.length === 1 ? d.options[0] : undefined;
         if (only === undefined || only.action.type !== "passPriority") break;
 
         m = step(m, { kind: "priority", option: only.id }).model;
         if (m.error !== null || m.state.turn.number !== startTurn) break;
     }
-    if (m.error !== null || m.state.turn.number !== startTurn || m.state.winner !== null) {
+    if (m.error !== null || m.state.turn.number !== startTurn || m.state.winner) {
         return { ...m, forcePass: {} };
     }
     return m;
@@ -156,7 +156,7 @@ function endedForcePassPlayers(previousState: GameState, nextState: GameState, e
 function runForcePass(model: Model): Model {
     let m = model;
     for (let i = 0; i < MAX_AUTO_PASSES; i++) {
-        if (m.state.winner !== null) return { ...m, forcePass: {} };
+        if (m.state.winner) return { ...m, forcePass: {} };
         const current = m.state.pending;
         if (current !== null && current.kind === "priority") {
             const turn = m.forcePass[current.player];
@@ -200,7 +200,7 @@ function toggleForcePass(model: Model, player: PlayerId): Model {
         const { [player]: _, ...remaining } = model.forcePass;
         return { ...model, forcePass: remaining };
     }
-    if (model.error !== null || model.state.winner !== null) return model;
+    if (model.error !== null || model.state.winner) return model;
     return runForcePass({
         ...model,
         forcePass: { ...model.forcePass, [player]: model.state.turn.number },
