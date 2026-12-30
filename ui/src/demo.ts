@@ -13,6 +13,7 @@ import {
     discardLife,
     drake,
     dustyFilter,
+    emberPriest,
     forest,
     giantGrowth,
     gloriousAnthem,
@@ -108,8 +109,8 @@ export function triggeredAbilityTestGame(): GameState {
     const decks = [
         {
             player: ALICE,
-            cards: [forest, island, reclamation, bear, visionarySprite, bolt, drake, bear, bolt, drake, bear, visionarySprite, cask],
-            battlefield: [forest, island, reclamation, cask],
+            cards: [mountain, forest, island, reclamation, bear, visionarySprite, bolt, drake, bear, bolt, drake, bear, visionarySprite, cask, emberPriest],
+            battlefield: [forest, island, mountain, reclamation, cask],
         },
         {
             player: BOB,

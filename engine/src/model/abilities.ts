@@ -24,7 +24,7 @@ export type Ability =
       }>
     | Readonly<{
           kind: "triggered";
-          trigger: EventTrigger;
+          trigger: EventTrigger | "reflexive";
           targets?: TargetSpec[];
           effects: readonly Effect[];
           triggerableZones: readonly Zone[];
@@ -51,6 +51,18 @@ export type EventTrigger = {
     [K in TriggerEvent]: Readonly<{ event: K; when: Predicate<EventLeaves[K]>; interveningIf?: Condition; nth?: NumberTest }>;
 }[TriggerEvent];
 
+export type EventTriggeredAbility = Omit<AbilityOfKind<"triggered">, "trigger"> & {
+    readonly trigger: EventTrigger;
+};
+
+export function isEventTriggeredAbility(ability: Ability): ability is EventTriggeredAbility {
+    return ability.kind === "triggered" && ability.trigger !== "reflexive";
+}
+
+export type ReflexiveTriggeredAbility = Omit<AbilityOfKind<"triggered">, "trigger"> & {
+    readonly trigger: "reflexive";
+};
+
 export interface DelayedTrigger {
     id: DelayedTriggerId;
     template: DelayedTriggerTemplate;
@@ -62,4 +74,5 @@ export interface DelayedTrigger {
     until?: Extract<Duration, "untilEndOfTurn">;
 }
 
-export type DelayedTriggerTemplate = Pick<AbilityOfKind<"triggered">, "trigger" | "targets" | "effects" | "text">;
+export type DelayedTriggerTemplate = Pick<EventTriggeredAbility, "trigger" | "targets" | "effects" | "text">;
+export type ReflexiveTriggerTemplate = Pick<ReflexiveTriggeredAbility, "trigger" | "targets" | "effects" | "text">;

@@ -1,5 +1,6 @@
 import { ask, fail, isTrue, type ApplyResult } from "../core/result";
 import { clearStateProperty, withEntry } from "../core/util";
+import { isEventTriggeredAbility } from "../model/abilities";
 import type { Binding } from "../model/bindings";
 import { hasPermanentType, snapshotObject } from "../model/characteristics";
 import type { ResolvedAnswer } from "../model/decisions";
@@ -37,7 +38,7 @@ export function beginResolution(state: GameState): ApplyResult {
     if (legalTargets.some((spec) => spec.length > 0) && !legalTargets.some((spec) => spec.includes(true))) {
         // There was at least one target specified, but no targets were legal - entry fizzles
         fizzleReason = "lackOfTargets";
-    } else if (entry.kind === "ability" && entry.ability.kind === "triggered" && entry.ability.trigger.interveningIf) {
+    } else if (entry.kind === "ability" && isEventTriggeredAbility(entry.ability) && entry.ability.trigger.interveningIf) {
         const scope: EvalScope = {
             source: entry.source,
             controller: entry.controller,

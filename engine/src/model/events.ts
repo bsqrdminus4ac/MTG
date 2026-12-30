@@ -5,7 +5,7 @@ import type { ContinuousEffect } from "./continuous";
 import { type ObjectId, type PlayerId, type RulesModKey, type StackId } from "./ids";
 import type { ManaType } from "./mana";
 import type { ReplacementModification } from "./replacement";
-import type { AttackableTarget, Target } from "./state";
+import type { AttackableTarget, PendingTrigger, Target } from "./state";
 import type { Step, Zone } from "./vocabulary";
 import type { EnteringState } from "./zones";
 
@@ -43,7 +43,8 @@ type ObjectEvent =
     | Readonly<{ type: "continuousEffectCreated"; effect: ContinuousEffect }>
     | Readonly<{ type: "continuousEffectExpired"; effect: ContinuousEffect }>
     | Readonly<{ type: "delayedTriggerCreated"; trigger: DelayedTrigger }>
-    | Readonly<{ type: "delayedTriggerExpired"; trigger: DelayedTrigger }>;
+    | Readonly<{ type: "delayedTriggerExpired"; trigger: DelayedTrigger }>
+    | Readonly<{ type: "reflexiveTriggerCreated"; trigger: PendingTrigger }>;
 
 type StackEvent =
     | Readonly<{ type: "spellCast"; player: PlayerId; card: ObjectId; spellLki: ObjectSnapshot; targets: readonly Target[] | null }>

@@ -11,7 +11,7 @@ import { getRemainingPlayersInTurnOrder, type GameState, type Target } from "../
 import { resolveAmount } from "./conditions";
 import { addContinuousEffect } from "./continuousEffects";
 import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";
-import { createDelayedTrigger } from "./triggers";
+import { createDelayedTrigger, createReflexiveTrigger } from "./triggers";
 import { changeZone } from "./zoneChange";
 
 export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, effect: PrimitiveEffect): Result<PrimitiveEffectProposal[]> {
@@ -213,6 +213,17 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             const proposal: PrimitiveEffectProposal = { kind: "inline", operation: { ...op, ...omitUndefined({ until: effect.until }) } };
             return goodResult([proposal]);
         }
+        case "createReflexiveTrigger": {
+            let delayedBindings: Bindings = {};
+            for (const [name, target] of Object.entries(effect.capture ?? {})) {
+                const targets = resolveEffectTargets(state, ctx, target);
+                if (!targets.ok) return targets;
+                delayedBindings = withEntry(delayedBindings, name, targets.value);
+            }
+            const op: PrimitiveEffectOperation = { kind: "createReflexiveTrigger", template: effect.template, bindings: delayedBindings };
+            const proposal: PrimitiveEffectProposal = { kind: "inline", operation: op };
+            return goodResult([proposal]);
+        }
         default:
             return assertNever(effect);
     }
@@ -229,6 +240,8 @@ export function executeInlineOperation(state: GameState, ctx: EffectContext, ope
             return addContinuousEffect(state, ctx, operation.template);
         case "createDelayedTrigger":
             return createDelayedTrigger(state, ctx, operation);
+        case "createReflexiveTrigger":
+            return createReflexiveTrigger(state, ctx, operation);
         default:
             return assertNever(operation);
     }

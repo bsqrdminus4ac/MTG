@@ -1,6 +1,6 @@
 import { isTrue, ok, type ApplyResult } from "../core/result";
-import { omitUndefined, partition, pushValue, withEntry, type OfKind } from "../core/util";
-import type { AbilityOfKind, DelayedTrigger, EventTrigger } from "../model/abilities";
+import { addToRecordArray, omitUndefined, partition, pushValue, withEntry, type OfKind } from "../core/util";
+import { isEventTriggeredAbility, type Ability, type AbilityOfKind, type DelayedTrigger, type EventTrigger, type EventTriggeredAbility } from "../model/abilities";
 import type { Bindings } from "../model/bindings";
 import type { ObjectSnapshot } from "../model/characteristics";
 import { snapshotObject } from "../model/characteristics";
@@ -18,11 +18,11 @@ export function describeTrigger(state: GameState, trigger: PendingTrigger): stri
     return `Triggered ability of ${trigger.lki.chars.name}` + (abilityDesc.length > 0 ? `: ${abilityDesc}` : "");
 }
 
-type Watcher = { snap: ObjectSnapshot; ability: AbilityOfKind<"triggered">; abilityKey: EffectKey };
+type Watcher = { snap: ObjectSnapshot; ability: EventTriggeredAbility; abilityKey: EffectKey };
 
 export function detectTriggers(state: GameState, events: readonly GameEvent[]): ApplyResult {
     const watchers = liveWatchers(state);
-    const pendingTriggers: Partial<Record<PlayerId, PendingTrigger[]>> = { ...state.pendingTriggers };
+    let pendingTriggers: Partial<Record<PlayerId, PendingTrigger[]>> = { ...state.pendingTriggers };
     let currentState = state;
     let triggerAdded = false;
 
@@ -53,8 +53,8 @@ export function detectTriggers(state: GameState, events: readonly GameEvent[]): 
             };
             let triggerId: TriggerId;
             [currentState, triggerId] = nextID<TriggerId>(currentState);
-            const newTrigger: PendingTrigger = { id: triggerId, ability, controlller: snap.controller, event, lki: snap, bindings };
-            pendingTriggers[snap.controller] = pendingTriggers[snap.controller] ? [...pendingTriggers[snap.controller]!, newTrigger] : [newTrigger];
+            const newTrigger: PendingTrigger = { id: triggerId, ability, controller: snap.controller, event, lki: snap, bindings };
+            pendingTriggers = addToRecordArray(pendingTriggers, snap.controller, newTrigger);
             triggerAdded = true;
         }
 
@@ -72,8 +72,8 @@ export function detectTriggers(state: GameState, events: readonly GameEvent[]): 
                 ...delayedTrigger.template,
                 triggerableZones: [], // only used for detecting printed and granted abilities
             };
-            const newTrigger: PendingTrigger = { id: triggerId, ability, controlller: delayedTrigger.controller, event, lki: delayedTrigger.sourceSnapshot, bindings };
-            pendingTriggers[delayedTrigger.controller] = pendingTriggers[delayedTrigger.controller] ? [...pendingTriggers[delayedTrigger.controller]!, newTrigger] : [newTrigger];
+            const newTrigger: PendingTrigger = { id: triggerId, ability, controller: delayedTrigger.controller, event, lki: delayedTrigger.sourceSnapshot, bindings };
+            pendingTriggers = addToRecordArray(pendingTriggers, delayedTrigger.controller, newTrigger);
             triggerAdded = true;
 
             if (delayedTrigger.usesLeft !== null) {
@@ -111,7 +111,7 @@ const getTriggerHistory = (state: GameState, abilityKey: EffectKey) => (state.tu
 
 function watchersOf(snapshot: ObjectSnapshot): Watcher[] {
     return snapshot.chars.abilities.flatMap((ability, i) =>
-        ability.kind === "triggered" && !ability.isManaAbility && ability.triggerableZones.includes(snapshot.zone) ? [{ snap: snapshot, ability, abilityKey: snapshot.abilityKeys[i]! }] : [],
+        isEventTriggeredAbility(ability) && !ability.isManaAbility && ability.triggerableZones.includes(snapshot.zone) ? [{ snap: snapshot, ability, abilityKey: snapshot.abilityKeys[i]! }] : [],
     );
 }
 
@@ -249,4 +249,22 @@ export function expireDelayedTriggers(state: GameState, duration: NonNullable<De
         { ...state, delayedTriggers: remaining },
         expired.map((trigger): GameEvent => ({ type: "delayedTriggerExpired", trigger })),
     );
+}
+
+export function createReflexiveTrigger(state: GameState, ctx: EffectContext, triggerInfo: OfKind<PrimitiveEffectOperation, "createReflexiveTrigger">): ApplyResult {
+    let [currentState, triggerId] = nextID<TriggerId>(state);
+    const ability: Ability = {
+        kind: "triggered",
+        triggerableZones: ["battlefield"],
+        ...triggerInfo.template,
+    };
+    let newTrigger: PendingTrigger = {
+        id: triggerId,
+        controller: ctx.controller,
+        ability,
+        bindings: triggerInfo.bindings,
+        lki: ctx.sourceSnapshot,
+    };
+    currentState = { ...currentState, pendingTriggers: addToRecordArray(currentState.pendingTriggers, ctx.controller, newTrigger) };
+    return ok(currentState, [{ type: "reflexiveTriggerCreated", trigger: newTrigger }]);
 }

@@ -1,9 +1,10 @@
-import { ask, done, fail, type Failure, type FlowResult } from "../core/result";
+import { ask, done, fail, isTrue, type Failure, type FlowResult } from "../core/result";
 import { assertNever, withEntry, type OfKind } from "../core/util";
 import { type Binding, type Bindings } from "../model/bindings";
-import { getCardName } from "../model/characteristics";
+import { getCardName, snapshotObject } from "../model/characteristics";
 import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation, type ReplacementContinuation } from "../model/decisions";
 import { isMoveEffect, isPrimitiveEffect, moveEffectDestinations, type Effect, type EffectContext, type PrimitiveEffectProposal } from "../model/effects";
+import { evalObjectPredicate } from "../model/evalPredicates";
 import type { GameEvent } from "../model/events";
 import { type Frame, type GameState, type Target } from "../model/state";
 import { evalCondition, resolveAmount } from "../rules/conditions";
@@ -181,17 +182,16 @@ function executeChoiceEffect(state: GameState, ctx: EffectContext, effect: Extra
     if (!chooserResult.ok) return fail(chooserResult.error);
     if (chooserResult.value.length !== 1 || chooserResult.value[0]?.kind !== "player") return fail("Chooser of effects must be a single player");
     const chooser = chooserResult.value[0].id;
+    const minAmount = resolveAmount(state, ctx, effect.min);
+    if (!minAmount.ok) return minAmount;
+    const maxAmount = resolveAmount(state, ctx, effect.max);
+    if (!maxAmount.ok) return maxAmount;
     if (effect.from.kind === "hand") {
         // Only option for now
         const whoseHandResult = resolveEffectTargets(state, ctx, effect.from.of);
         if (!whoseHandResult.ok) return fail(whoseHandResult.error);
         if (whoseHandResult.value.length !== 1 || whoseHandResult.value[0]?.kind !== "player") return fail("Target of a single hand effect must be a single player");
         const whoseHand = whoseHandResult.value[0].id;
-
-        const minAmount = resolveAmount(state, ctx, effect.min);
-        if (!minAmount.ok) return fail(minAmount.error);
-        const maxAmount = resolveAmount(state, ctx, effect.max);
-        if (!maxAmount.ok) return fail(maxAmount.error);
 
         const options = state.players[whoseHand]?.hand.map((objId) => objectChoice(objId, getCardName(state, objId)));
         if (!options || options.length === 0) return done(state, [], { bind: { bindAs: effect.bindAs, value: [] } }); // Skip decision and bind empty Choice array if no options available
@@ -210,14 +210,31 @@ function executeChoiceEffect(state: GameState, ctx: EffectContext, effect: Extra
             ),
         );
     } else if (effect.from.kind === "manaType") {
-        const minAmount = resolveAmount(state, ctx, effect.min);
-        if (!minAmount.ok) return fail(minAmount.error);
-        const maxAmount = resolveAmount(state, ctx, effect.max);
-        if (!maxAmount.ok) return fail(maxAmount.error);
-
         const options = effect.from.allowed.map((manaType) => manaChoice(manaType, `Add {${manaType}}`));
         if (options.length === 0) return done(state, [], { bind: { bindAs: effect.bindAs, value: [] } }); // Skip decision and bind empty Choice array if no options available
 
+        return ask(
+            openDecision(state, (id) =>
+                chooseMany({
+                    id,
+                    options,
+                    player: chooser,
+                    min: Math.min(options.length, minAmount.value),
+                    max: Math.min(options.length, maxAmount.value),
+                    prompt: effect.prompt,
+                    then: resumeContinuation(ctx, effect.bindAs),
+                }),
+            ),
+        );
+    } else if (effect.from.kind === "permanents") {
+        const filter = effect.from.filter;
+        const options = state.battlefield
+            .filter((objId) => {
+                if (!filter) return true;
+                const snapshot = snapshotObject(state, objId);
+                return snapshot && isTrue(evalObjectPredicate(ctx, snapshot, filter));
+            })
+            .map((id) => objectChoice(id, getCardName(state, id)));
         return ask(
             openDecision(state, (id) =>
                 chooseMany({

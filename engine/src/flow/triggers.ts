@@ -82,7 +82,7 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
             kind: "ability",
             ability: currentTriggerInfo.trigger.ability,
             bindings: currentTriggerInfo.trigger.bindings,
-            controller: currentTriggerInfo.trigger.controlller,
+            controller: currentTriggerInfo.trigger.controller,
             source: currentTriggerInfo.trigger.lki.id,
             sourceSnapshot: currentTriggerInfo.trigger.lki,
         };
@@ -91,7 +91,7 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
         currentState = pushTriggerEntry(currentState, entry);
         const triggerEvent: GameEvent = {
             type: "abilityTriggered",
-            player: currentTriggerInfo.trigger.controlller,
+            player: currentTriggerInfo.trigger.controller,
             abilitySourceLki: currentTriggerInfo.trigger.lki,
             description: abilityText(currentTriggerInfo.trigger.ability, currentTriggerInfo.trigger.lki.chars.name),
             targets: currentTriggerInfo.targets ? currentTriggerInfo.targets.flat() : null,
@@ -101,7 +101,7 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
         const nextSpec = currentTriggerInfo.trigger.ability.targets[nextSpecIndex];
         if (!nextSpec) return fail("Invalid TargetSpec to select targets for");
         const scope: EvalScope = {
-            controller: currentTriggerInfo.trigger.controlller,
+            controller: currentTriggerInfo.trigger.controller,
             bindings: currentTriggerInfo.trigger.bindings,
             source: currentTriggerInfo.trigger.lki.id, // Might need to adjust this, since the trigger source might not exist any more
         };
@@ -129,7 +129,7 @@ export function selectTargetOptions(state: GameState, events: readonly GameEvent
                 prompt: buildTargetPrompt(triggerDesc, nextSpec, nextSpec.maxCount),
                 min: nextSpec.minCount,
                 max: nextSpec.maxCount,
-                player: currentTriggerInfo.trigger.controlller,
+                player: currentTriggerInfo.trigger.controller,
                 then: { kind: "selectTriggerTargets" },
             }),
         );

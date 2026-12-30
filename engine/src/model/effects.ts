@@ -1,5 +1,5 @@
 import { capitalize, type OfKind } from "../core/util";
-import type { Ability, DelayedTriggerTemplate } from "./abilities";
+import type { Ability, DelayedTriggerTemplate, ReflexiveTriggerTemplate } from "./abilities";
 import type { Binding, Bindings } from "./bindings";
 import type { ObjectSnapshot } from "./characteristics";
 import type { AppliedEffect, Duration, ResolvedAppliedEffect } from "./continuous";
@@ -50,7 +50,7 @@ export type EffectTarget =
     | Readonly<{ kind: "player"; who: PlayerRef }>
     | Readonly<{ kind: "bound"; name: string }>;
 
-type EffectChoice = Readonly<{ kind: "hand"; of: EffectTarget }> | Readonly<{ kind: "manaType"; allowed: ManaType[] }>;
+type EffectChoice = Readonly<{ kind: "hand"; of: EffectTarget }> | Readonly<{ kind: "manaType"; allowed: ManaType[] }> | Readonly<{ kind: "permanents"; filter?: ObjectPredicate }>;
 
 type ControlFlowEffect =
     | Readonly<{ kind: "choose"; chooser: EffectTarget; from: EffectChoice; min: Amount; max: Amount; bindAs: string; prompt: string }>
@@ -81,6 +81,11 @@ export type PrimitiveEffect =
           capture?: Record<string, EffectTarget>; // resolved now, stored as bindings
           uses?: number | "unlimited"; // default 1 (CR 603.7b)
           until?: Extract<Duration, "untilEndOfTurn">;
+      }>
+    | Readonly<{
+          kind: "createReflexiveTrigger";
+          template: ReflexiveTriggerTemplate; // targets, effects, text
+          capture?: Record<string, EffectTarget>; // resolved now, stored as bindings
       }>;
 
 export type PrimitiveEffectOperation =
@@ -92,6 +97,11 @@ export type PrimitiveEffectOperation =
           bindings: Bindings;
           usesLeft: number | null;
           until?: Extract<Duration, "untilEndOfTurn">;
+      }>
+    | Readonly<{
+          kind: "createReflexiveTrigger";
+          template: ReflexiveTriggerTemplate;
+          bindings: Bindings;
       }>;
 
 export type PrimitiveEffectProposal = { kind: "inline"; operation: PrimitiveEffectOperation } | { kind: "proposed"; event: ProposedEvent };
@@ -116,6 +126,7 @@ export const primitiveEffectKinds = {
         addMana: true,
         applyContinuousEffect: true,
         createDelayedTrigger: true,
+        createReflexiveTrigger: true,
     },
     ...moveEffectDestinations,
 } satisfies Record<PrimitiveEffect["kind"], unknown>;

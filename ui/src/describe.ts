@@ -358,6 +358,10 @@ export function describeEffect(e: Effect): string {
             const uses = e.uses === undefined || e.uses === 1 ? "" : e.uses === "unlimited" ? " (unlimited uses)" : ` (${e.uses} uses)`;
             return `create delayed trigger${duration}${uses}: ${description}`;
         }
+        case "createReflexiveTrigger": {
+            const description = e.template.text.trim();
+            return `create reflexive trigger: ${description}`;
+        }
         case "choose":
             return describeEffectChoice(e);
         case "discard":
@@ -883,6 +887,8 @@ export function describeEvent(state: GameState, e: GameEvent): string {
           return `Delayed trigger created: ${e.trigger.template.text}`;
       case "delayedTriggerExpired":
           return `Delayed trigger expired: ${e.trigger.template.text}`;
+      case "reflexiveTriggerCreated":
+          return `Reflexive trigger created: ${e.trigger.ability.text}`;
 
       // Spells & Abilities
       case "spellCast":

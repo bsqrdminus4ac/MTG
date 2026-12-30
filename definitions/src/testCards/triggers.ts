@@ -1,6 +1,6 @@
-import { permanentOfType, YOU, type CardDefinition } from "@mtg/engine";
-import { thisEntersTheBattlefield, triggered, whenThisDies } from "../builders/abilities";
-import { creature, instant, noncreatureArtifact } from "../builders/defineCard";
+import { anyTarget, permanentOfType, YOU, type CardDefinition } from "@mtg/engine";
+import { creaturesYouControl, thisEntersTheBattlefield, triggered, whenThisDies } from "../builders/abilities";
+import { creature, enchantment, instant, noncreatureArtifact } from "../builders/defineCard";
 
 export const visionarySprite: CardDefinition = creature({
     name: "Visionary Sprite",
@@ -257,4 +257,122 @@ export const lastWords = instant({
     ],
 });
 
-export const TRIGGER_TEST_CARDS: readonly CardDefinition[] = [visionarySprite, reclamation, cask, slowInsight, eveningMeal, reapersTally, briefExile, recklessSurge, lastWords];
+export const echoScholar = creature({
+    name: "Echo Scholar",
+    cost: "2U",
+    power: 2,
+    toughness: 2,
+    abilities: [
+        {
+            kind: "triggered",
+            trigger: { event: "spellCast", when: { kind: "spellCast", by: { kind: "you" } }, nth: { op: "==", value: 2 } },
+            effects: [{ kind: "draw", who: YOU, count: 1 }],
+            triggerableZones: ["battlefield"],
+            text: "Whenever you cast your second spell each turn, draw a card.",
+        },
+    ],
+});
+
+export const shrine = enchantment({
+    name: "Welcoming Shrine",
+    cost: "W",
+    abilities: [
+        {
+            kind: "triggered",
+            trigger: { event: "cardMoved", when: { kind: "cardMoved", to: "battlefield", object: creaturesYouControl() } },
+            triggerableZones: ["battlefield"],
+            effects: [{ kind: "gainLife", who: YOU, amount: 1 }],
+            limitPerTurn: 1,
+            text: "Whenever a creature you control enters, you gain 1 life. This ability triggers only once each turn.",
+        },
+    ],
+});
+
+export const chainBolt = instant({
+    name: "Chain Bolt",
+    cost: "1R",
+    abilities: [
+        {
+            kind: "spell",
+            targets: [{ filter: anyTarget(), minCount: 1, maxCount: 1 }],
+            effects: [
+                {
+                    kind: "if",
+                    condition: { kind: "numMatchingEventsThisTurn", matching: { kind: "spellCast", by: { kind: "you" } }, op: ">=", num: 2 },
+                    then: [
+                        {
+                            kind: "damage",
+                            amount: 4,
+                            to: { kind: "target", spec: 0 },
+                        },
+                    ],
+                    else: [
+                        {
+                            kind: "damage",
+                            amount: 2,
+                            to: { kind: "target", spec: 0 },
+                        },
+                    ],
+                },
+            ],
+            text: "<this> deals 2 damage to any target. If you've cast two or more spells this turn, <this> deals 4 damage instead",
+        },
+    ],
+});
+
+export const emberPriest = creature({
+    name: "Ember Priest",
+    cost: "2R",
+    power: 2,
+    toughness: 2,
+    abilities: [
+        {
+            kind: "triggered",
+            trigger: thisEntersTheBattlefield(),
+            effects: [
+                { kind: "askYesNo", who: YOU, bindAs: "optional", prompt: "Sacrifice another creature?" },
+                {
+                    kind: "if",
+                    condition: { kind: "flag", name: "optional" },
+                    then: [
+                        { kind: "choose", from: { kind: "permanents", filter: creaturesYouControl(true) }, chooser: YOU, min: 1, max: 1, bindAs: "toSac", prompt: "Choose a creature to sacrifice." },
+                        { kind: "sacrifice", target: { kind: "bound", name: "toSac" } },
+                        {
+                            kind: "if",
+                            condition: { kind: "flag", name: "optional" },
+                            then: [
+                                {
+                                    kind: "createReflexiveTrigger",
+                                    template: {
+                                        trigger: "reflexive",
+                                        targets: [{ filter: anyTarget(), minCount: 1, maxCount: 1 }],
+                                        effects: [{ kind: "damage", amount: 3, to: { kind: "target", spec: 0 } }],
+                                        text: "<this> deals 3 damage to any target.",
+                                    },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+            triggerableZones: ["battlefield"],
+            text: "When <this> enters, you may sacrifice another creature. When you do, <this> deals 3 damage to any target.",
+        },
+    ],
+});
+
+export const TRIGGER_TEST_CARDS: readonly CardDefinition[] = [
+    visionarySprite,
+    reclamation,
+    cask,
+    slowInsight,
+    eveningMeal,
+    reapersTally,
+    briefExile,
+    recklessSurge,
+    lastWords,
+    echoScholar,
+    shrine,
+    chainBolt,
+    emberPriest,
+];

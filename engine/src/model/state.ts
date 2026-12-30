@@ -175,8 +175,8 @@ export interface ManaResolutionInProgress {
 export interface PendingTrigger {
     readonly id: TriggerId;
     readonly ability: AbilityOfKind<"triggered">;
-    readonly controlller: PlayerId;
-    readonly event: GameEvent;
+    readonly controller: PlayerId;
+    readonly event?: GameEvent;
     readonly lki: ObjectSnapshot;
     readonly bindings: Bindings;
 }
