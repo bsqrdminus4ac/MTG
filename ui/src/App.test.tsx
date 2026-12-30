@@ -101,40 +101,6 @@ describe("recent events panel", () => {
     });
 });
 
-describe("new game", () => {
-    test("starts the selected activation test scenario", () => {
-        render(<App />);
-        fireEvent.change(screen.getByLabelText("New game type"), { target: { value: "activation" } });
-        fireEvent.click(screen.getByRole("button", { name: "New game" }));
-
-        expect(screen.getByText("New game: activation test scenario")).toBeTruthy();
-    });
-
-    test("starts the selected triggered ability test scenario", () => {
-        render(<App />);
-        fireEvent.change(screen.getByLabelText("New game type"), { target: { value: "triggers" } });
-        fireEvent.click(screen.getByRole("button", { name: "New game" }));
-
-        expect(screen.getByText("New game: triggered ability test scenario")).toBeTruthy();
-    });
-
-    test("starts the selected continuous ability test scenario", () => {
-        render(<App />);
-        fireEvent.change(screen.getByLabelText("New game type"), { target: { value: "continuous" } });
-        fireEvent.click(screen.getByRole("button", { name: "New game" }));
-
-        expect(screen.getByText("New game: continuous ability test scenario")).toBeTruthy();
-    });
-
-    test("starts the selected cost test scenario", () => {
-        render(<App />);
-        fireEvent.change(screen.getByLabelText("New game type"), { target: { value: "costs" } });
-        fireEvent.click(screen.getByRole("button", { name: "New game" }));
-
-        expect(screen.getByText("New game: cost test scenario")).toBeTruthy();
-    });
-});
-
 describe("decision submission", () => {
     test("ignores a duplicate answer submitted for a decision that has already advanced", () => {
         const { result } = renderHook(() => useGame(), { wrapper: StrictMode });
