@@ -1,7 +1,8 @@
-import { type Result, goodResult } from "../core/result";
+import { type Result, goodResult, isTrue } from "../core/result";
 import { assertNever } from "../core/util";
 import { getCountBinding, getFlagBinding } from "../model/bindings";
 import type { Amount, Condition } from "../model/effects";
+import { evalEventPredicate } from "../model/evalPredicates";
 import { compareNumbers } from "../model/predicates";
 import type { EvalScope, GameState } from "../model/state";
 
@@ -39,6 +40,12 @@ export function evalCondition(state: GameState, scope: EvalScope, c: Condition):
             const a = resolveAmount(state, scope, c.amount);
             if (!a.ok) return a;
             return goodResult((state.players[scope.controller]?.life ?? 0) >= a.value);
+        }
+        case "numMatchingEventsThisTurn": {
+            const num = resolveAmount(state, scope, c.num);
+            if (!num.ok) return num;
+            if (num.value <= 0 || !state.turnHistory.events) return goodResult(true);
+            return goodResult(compareNumbers(state.turnHistory.events.filter((event) => isTrue(evalEventPredicate(state, scope, event, c.matching))).length, c.op, num.value));
         }
         default:
             return assertNever(c);

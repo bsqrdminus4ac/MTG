@@ -203,6 +203,7 @@ describe("text describers", () => {
     });
 
     test("describes each event predicate and its qualifiers", () => {
+        expect(describeEventPredicate({ kind: "turnStarted", player: { kind: "you" } })).toBe("At the beginning of your turn");
         expect(
             describeEventPredicate({
                 kind: "damageDealt",
@@ -357,6 +358,7 @@ describe("text describers", () => {
         const source = {
             id: forestObject.id,
             chars: forestChars,
+            abilityKeys: [],
             controller: forestObject.controller,
             owner: forestObject.owner,
             zone: forestObject.zone,
@@ -549,6 +551,19 @@ describe("text describers", () => {
                 ],
             }),
         ).toBe("Gain life?. If $accepted, you gain 2 life; otherwise, you lose 1 life");
+
+        expect(
+            describeEffect({
+                kind: "if",
+                condition: {
+                    kind: "numMatchingEventsThisTurn",
+                    op: ">=",
+                    num: 2,
+                    matching: { kind: "cardDrawn", player: { kind: "you" } },
+                },
+                then: [],
+            }),
+        ).toBe("If the number of events this turn matching you draw a card is at least 2, do nothing");
     });
 });
 

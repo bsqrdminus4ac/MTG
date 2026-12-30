@@ -1,10 +1,11 @@
 import { applySequentially, fail, ok, type ApplyResult } from "../core/result";
 import { clearStateProperty, withEntry } from "../core/util";
+import type { ObjectSnapshot } from "../model/characteristics";
 import { getCardName, hasCardType, hasKeyword, snapshotObject } from "../model/characteristics";
 import { chooseMany, chooseOne, nullChoice, objectChoice, orderingDecision, playerChoice, type Choice } from "../model/decisions";
 import type { GameEvent, ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
-import type { AttackableTarget, CombatInfo, CombatInProgress, GameState, ObjectSnapshot } from "../model/state";
+import type { AttackableTarget, CombatInfo, CombatInProgress, GameState } from "../model/state";
 import { openDecision } from "../rules/pending";
 import { tapPermanent } from "../rules/primitives";
 import { cantAttackDueToRestriction, cantBeBlockedByDueToRestriction, cantBlockDueToRestriction } from "../rules/rulesModifications";

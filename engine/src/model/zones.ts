@@ -1,10 +1,11 @@
 import { fail, ok, type ApplyResult } from "../core/result";
 import { assertNever, omitUndefined, withEntry, without, type OfKind } from "../core/util";
+import type { ObjectSnapshot } from "./characteristics";
 import { getCardName, snapshotObject } from "./characteristics";
 import type { ContinuousEffect } from "./continuous";
 import type { GameEvent, ProposedEvent, ZoneChangeCause } from "./events";
 import { nextID, type ObjectId, type PlayerId, type Timestamp } from "./ids";
-import type { GameObject, GameState, ObjectSnapshot } from "./state";
+import type { GameObject, GameState } from "./state";
 import type { Zone } from "./vocabulary";
 
 function updateZone(state: GameState, owner: PlayerId, zone: Zone, fn: (list: readonly ObjectId[]) => readonly ObjectId[]): GameState {

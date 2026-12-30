@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { calculateFinalCost } from "../../src/flow/costs";
 import { beginResolution } from "../../src/flow/resolution";
 import type { AbilityOfKind } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import type { PlayerMatch, PlayerRulesModification } from "../../src/model/continuous";
 import { cardDefId, nextID, playerId, type StackId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";

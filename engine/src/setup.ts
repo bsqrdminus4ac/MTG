@@ -1,5 +1,5 @@
 import { withPriorityDecision } from "./flow/priority";
-import type { CardDefinition } from "./model/cardDefinition";
+import type { CardDefinition } from "./model/characteristics";
 import type { CardDefId, ObjectId, PlayerId, Timestamp } from "./model/ids";
 import { emptyPool } from "./model/mana";
 import type { GameObject, GameState, PlayerState } from "./model/state";
@@ -66,6 +66,7 @@ export function createGame(definitions: readonly CardDefinition[], setups: reado
         stack: [],
         continuousEffects: [],
         turn: { number: 1, activePlayer: first.id, step: "upkeep" },
+        turnHistory: {},
         priority: { holder: first.id, consecutivePasses: 0 },
         pending: null,
         nextId: counter,

@@ -13,7 +13,7 @@ import { grantPriority } from "../../src/flow/priority";
 import { runResolution } from "../../src/flow/resolution";
 import { placePendingTriggers } from "../../src/flow/triggers";
 import type { AbilityOfKind, DelayedTrigger } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import { cardDefId, playerId, type DelayedTriggerId, type StackId } from "../../src/model/ids";
 import type { GameState, Target } from "../../src/model/state";

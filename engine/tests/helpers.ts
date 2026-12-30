@@ -1,6 +1,6 @@
 import { nextID, snapshotObject, type ContinuousEffect, type Duration, type EffectId, type GameState, type Modification, type ObjectId, type ObjectMatch, type PlayerId, type Timestamp } from "../src";
 import { withEntry } from "../src/core/util";
-import type { CardDefinition } from "../src/model/cardDefinition";
+import type { CardDefinition } from "../src/model/characteristics";
 import type { GameEvent, ZoneChangeCause } from "../src/model/events";
 import type { Zone } from "../src/model/vocabulary";
 import { moveObject } from "../src/model/zones";

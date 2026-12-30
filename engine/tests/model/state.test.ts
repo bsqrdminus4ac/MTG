@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { createGame } from "../../src/setup";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { cardDefId, playerId } from "../../src/model/ids";
 import { getRemainingPlayersInTurnOrder } from "../../src/model/state";
+import { createGame } from "../../src/setup";
 
 const alice = playerId("alice");
 const bob = playerId("bob");

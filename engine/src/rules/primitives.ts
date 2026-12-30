@@ -1,9 +1,10 @@
 import { type ApplyResult, fail, ok } from "../core/result";
 import { withEntry } from "../core/util";
+import type { ObjectSnapshot } from "../model/characteristics";
 import { getCardName, getCharacteristics, hasKeyword, snapshotObject } from "../model/characteristics";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { type ManaType, addMana } from "../model/mana";
-import type { GameObject, GameState, ObjectSnapshot } from "../model/state";
+import type { GameObject, GameState } from "../model/state";
 
 export function tapPermanent(state: GameState, objId: ObjectId): ApplyResult {
     const obj = state.objects[objId];

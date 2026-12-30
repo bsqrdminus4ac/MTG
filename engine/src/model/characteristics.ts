@@ -1,14 +1,48 @@
 import { omitUndefined } from "../core/util";
 import type { Ability, AbilityRef } from "./abilities";
-import type { Characteristics } from "./cardDefinition";
-import type { ObjectId } from "./ids";
+import type { Cost } from "./costs";
+import type { CardDefId, EffectKey, ObjectId, PlayerId, Timestamp } from "./ids";
 import { getCachedCharacteristics, getCurrentlyAppliedEffects, refKey, type ModificationInfo } from "./layers";
-import type { GameState, ObjectSnapshot } from "./state";
-import type { CardType, Keyword } from "./vocabulary";
+import type { Color } from "./mana";
+import type { GameState } from "./state";
+import type { CardType, Keyword, Supertype, Zone } from "./vocabulary";
 
 const NO_ABILITIES: readonly { ref: AbilityRef; ability: Ability }[] = [];
 
 export const isPermanentType = (t: CardType): boolean => t !== "Instant" && t !== "Sorcery";
+
+export interface Characteristics {
+    readonly name: string;
+    readonly cost: Cost | null;
+    readonly colors: readonly Color[];
+    readonly supertypes: readonly Supertype[];
+    readonly types: readonly CardType[];
+    readonly subtypes: readonly string[];
+    readonly power: number | null;
+    readonly toughness: number | null;
+    readonly abilities: readonly Ability[];
+}
+/** Static card data. Many game objects can share one definition. */
+
+export interface CardDefinition extends Characteristics {
+    readonly id: CardDefId;
+    readonly isToken?: boolean;
+}
+
+export interface ObjectSnapshot {
+    readonly id: ObjectId; // the id at the time (may no longer exist)
+    readonly chars: Characteristics; // layered characteristics at that moment (name, colors, power, keywords)
+    readonly abilityKeys: readonly EffectKey[]; // Ability IDs in order matching chars.abilities
+    readonly controller: PlayerId;
+    readonly owner: PlayerId;
+    readonly zone: Zone;
+    readonly tapped: boolean;
+    readonly damage: number;
+    readonly counters: Readonly<Record<string, number>>;
+    readonly timestamp: Timestamp;
+    readonly tookDeathtouchDamageThisTurn?: boolean;
+}
+
 
 /**
  * The object's current characteristics: its card's printed values with every applicable
@@ -57,13 +91,16 @@ export function hasPermanentType(state: GameState, obj: ObjectId): boolean {
     return chars.types.some(isPermanentType);
 }
 
+
+
 export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot | undefined {
     const obj = state.objects[id];
     const chars = getCharacteristics(state, id);
     if (!obj || !chars) return undefined;
-    const snap = {
+    const snap: ObjectSnapshot = {
         id,
         chars,
+        abilityKeys: getAllAbilities(state, id).map(({ ref }) => refKey(id, ref)),
         controller: obj.controller,
         owner: obj.owner,
         zone: obj.zone,
@@ -74,3 +111,7 @@ export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot |
     };
     return { ...snap, ...omitUndefined({ tookDeathtouchDamageThisTurn: obj.tookDeathtouchDamageThisTurn }) };
 }
+/** The copiable values of an object (CR 109.3). Derived per-object by getCharacteristics. */
+
+
+

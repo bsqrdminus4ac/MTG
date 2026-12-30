@@ -4,7 +4,7 @@ import { beginResolution } from "../../src/flow/resolution";
 import { placePendingTriggers } from "../../src/flow/triggers";
 import type { AbilityOfKind } from "../../src/model/abilities";
 import type { Bindings } from "../../src/model/bindings";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import { type TargetSpec } from "../../src/model/effects";
 import { cardDefId, playerId, type ObjectId, type StackId } from "../../src/model/ids";

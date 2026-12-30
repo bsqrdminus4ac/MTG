@@ -1,9 +1,10 @@
 import { applySequentially, fail, ok, type ApplyResult } from "../core/result";
 import { withEntry, type OfKind } from "../core/util";
+import type { ObjectSnapshot } from "../model/characteristics";
 import { snapshotObject } from "../model/characteristics";
 import type { GameEvent, ProposedEvent, ZoneChangeCause } from "../model/events";
 import type { ObjectId } from "../model/ids";
-import type { GameState, ObjectSnapshot } from "../model/state";
+import type { GameState } from "../model/state";
 import { proposeZoneChange } from "./zoneChange";
 
 type MoveChecks = OfKind<ZoneChangeCause, "stateBasedAction">["check"];

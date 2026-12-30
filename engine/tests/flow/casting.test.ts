@@ -3,7 +3,7 @@ import { applyAction, submitAnswer } from "../../src/engine";
 import { payCastingCost } from "../../src/flow/casting";
 import { beginResolution } from "../../src/flow/resolution";
 import type { AbilityOfKind } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import type { Cost } from "../../src/model/costs";
 import type { Choice } from "../../src/model/decisions";
 import type { TargetSpec } from "../../src/model/effects";

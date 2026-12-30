@@ -1,6 +1,6 @@
 import type { DistributiveOmit } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
-import type { Characteristics } from "../model/cardDefinition";
+import type { Characteristics } from "../model/characteristics";
 import { getCardName, isPermanentType } from "../model/characteristics";
 import { nextID, type PlayerId, type StackId } from "../model/ids";
 import type { GameState, StackEntry } from "../model/state";

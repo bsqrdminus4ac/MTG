@@ -1,6 +1,6 @@
 import { type Result, badResult, goodResult } from "../core/result";
 import type { AbilityOfKind, AbilityRef, ActivatableAbilityInfo } from "../model/abilities";
-import type { Characteristics } from "../model/cardDefinition";
+import type { Characteristics } from "../model/characteristics";
 import { getAbilityByRef, getAllAbilities, getCharacteristics, hasCardType, hasKeyword } from "../model/characteristics";
 import type { ObjectId, PlayerId } from "../model/ids";
 import type { GameObject, GameState } from "../model/state";

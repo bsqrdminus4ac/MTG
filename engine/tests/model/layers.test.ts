@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { stabilize } from "../../src/flow/priority";
 import type { Ability } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { getCharacteristics, hasKeyword } from "../../src/model/characteristics";
 import type { Modification, ObjectMatch } from "../../src/model/continuous";
 import { cardDefId, playerId } from "../../src/model/ids";

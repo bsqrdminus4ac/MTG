@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { submitAnswer } from "../../src/engine";
 import { grantPriority } from "../../src/flow/priority";
 import { performStateBasedActions } from "../../src/flow/stateBasedActions";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";

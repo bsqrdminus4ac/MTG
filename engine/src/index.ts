@@ -3,7 +3,6 @@ export * from "./engine";
 export * from "./flow/priority";
 export * from "./model/abilities";
 export * from "./model/actions";
-export * from "./model/cardDefinition";
 export * from "./model/characteristics";
 export * from "./model/continuous";
 export * from "./model/costs";

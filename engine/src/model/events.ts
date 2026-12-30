@@ -1,10 +1,11 @@
 import type { DelayedTrigger } from "./abilities";
 import type { Bindings } from "./bindings";
+import type { ObjectSnapshot } from "./characteristics";
 import type { ContinuousEffect } from "./continuous";
 import { type ObjectId, type PlayerId, type RulesModKey, type StackId } from "./ids";
 import type { ManaType } from "./mana";
 import type { ReplacementModification } from "./replacement";
-import type { AttackableTarget, ObjectSnapshot, Target } from "./state";
+import type { AttackableTarget, Target } from "./state";
 import type { Step, Zone } from "./vocabulary";
 import type { EnteringState } from "./zones";
 
@@ -76,6 +77,7 @@ export type GameEvent = StepEvent | PlayerEvent | ObjectEvent | StackEvent | Com
 export type EventOfType<K extends GameEvent["type"]> = Extract<GameEvent, { type: K }>;
 
 export type EventBindingNames = {
+    turnStarted: "event.player";
     stepStarted: "event.player";
 
     cardMoved: "event.object" | "event.player";

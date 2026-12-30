@@ -1,4 +1,4 @@
-import type { Characteristics } from "../model/cardDefinition";
+import type { Characteristics } from "../model/characteristics";
 import type { PlayerId } from "../model/ids";
 import type { GameState } from "../model/state";
 import { cantPlayLandDueToRestriction } from "./rulesModifications";

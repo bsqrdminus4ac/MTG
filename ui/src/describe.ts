@@ -428,6 +428,9 @@ function describeCondition(condition: Condition): string {
             return condition.of.map((part) => describeCondition(part)).join(" and ");
         case "any":
             return condition.of.map((part) => describeCondition(part)).join(" or ");
+        case "numMatchingEventsThisTurn":
+            const event = stripEventTiming(describeEventPredicate(condition.matching));
+            return `the number of events this turn matching ${event} is ${describeAmountTest(condition.op, condition.num)}`;
         default:
             return unreachable(condition);
     }
@@ -490,6 +493,8 @@ function describePlayerPredicate(predicate: PlayerPredicate): string {
 
 function describeEventLeaf(predicate: EventLeaf): string {
     switch (predicate.kind) {
+        case "turnStarted":
+            return `${describePlayerAction(predicate.player, "start", "starts")} a turn`;
         case "cardMoved": {
             const object = predicate.object ? describeObjectPredicate(predicate.object) : "a card";
             const from = predicate.from ? ` from ${predicate.from}` : "";
@@ -587,6 +592,18 @@ function describeNumberTest(test: { op: Comparison; value: number }): string {
     return `${operators[test.op]} ${test.value}`;
 }
 
+function describeAmountTest(op: Comparison, amount: Amount): string {
+    const operators: Readonly<Record<Comparison, string>> = {
+        ">": "more than",
+        ">=": "at least",
+        "==": "exactly",
+        "!=": "other than",
+        "<": "less than",
+        "<=": "at most",
+    };
+    return `${operators[op]} ${describeAmount(amount)}`;
+}
+
 function describeDeltaTest(test: { op: Comparison; value: number }): string {
     const operators: Readonly<Record<Comparison, string>> = {
         ">": "more than",
@@ -635,6 +652,10 @@ export function describeEventPredicate(predicate: EventPredicate): string {
         return `Whenever an event matches ${predicate.kind === "all" ? "all" : "any"} of: ${parts.join(` ${conjunction} `)}`;
     }
 
+    if (predicate.kind === "turnStarted") {
+        const player = predicate.player ? describePlayerPossessive(predicate.player) : "the";
+        return `At the beginning of ${player} turn`;
+    }
     if (predicate.kind === "stepStarted") {
         const player = predicate.player ? describePlayerPossessive(predicate.player) : "the";
         const step = describeStep(predicate.step);

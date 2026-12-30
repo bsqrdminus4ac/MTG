@@ -4,7 +4,7 @@ import { beginReplacement } from "../../src/flow/replacement";
 import { beginResolution, handleResolutionDecision, runResolution } from "../../src/flow/resolution";
 import { onEnterStep } from "../../src/flow/turn";
 import type { AbilityOfKind } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { getCharacteristics, snapshotObject } from "../../src/model/characteristics";
 import { mayDo, type Amount, type Effect, type EffectContext, type PrimitiveEffect } from "../../src/model/effects";
 import type { GameEvent } from "../../src/model/events";

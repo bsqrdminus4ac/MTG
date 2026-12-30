@@ -1,21 +1,24 @@
 import { isTrue, ok, type ApplyResult } from "../core/result";
-import { omitUndefined, partition, pushValue, type OfKind } from "../core/util";
+import { omitUndefined, partition, pushValue, withEntry, type OfKind } from "../core/util";
 import type { AbilityOfKind, DelayedTrigger, EventTrigger } from "../model/abilities";
 import type { Bindings } from "../model/bindings";
+import type { ObjectSnapshot } from "../model/characteristics";
 import { snapshotObject } from "../model/characteristics";
 import type { ChoiceValue } from "../model/decisions";
 import { abilityText, type EffectContext, type PrimitiveEffectOperation } from "../model/effects";
 import { evalEventPredicate } from "../model/evalPredicates";
 import type { GameEvent } from "../model/events";
-import { nextID, type DelayedTriggerId, type ObjectId, type PlayerId, type TriggerId } from "../model/ids";
-import { isTriggerEvent, type TriggerEvent, type TriggerGameEvent } from "../model/predicates";
-import type { EvalScope, GameState, ObjectSnapshot, PendingTrigger, Target } from "../model/state";
+import { nextID, type DelayedTriggerId, type EffectKey, type ObjectId, type PlayerId, type TriggerId } from "../model/ids";
+import { compareNumbers, isTriggerEvent, type TriggerEvent, type TriggerGameEvent } from "../model/predicates";
+import type { EvalScope, GameState, PendingTrigger, Target } from "../model/state";
 import { evalCondition } from "./conditions";
 
 export function describeTrigger(state: GameState, trigger: PendingTrigger): string {
     const abilityDesc = abilityText(trigger.ability, trigger.lki.chars.name);
     return `Triggered ability of ${trigger.lki.chars.name}` + (abilityDesc.length > 0 ? `: ${abilityDesc}` : "");
 }
+
+type Watcher = { snap: ObjectSnapshot; ability: AbilityOfKind<"triggered">; abilityKey: EffectKey };
 
 export function detectTriggers(state: GameState, events: readonly GameEvent[]): ApplyResult {
     const watchers = liveWatchers(state);
@@ -30,22 +33,29 @@ export function detectTriggers(state: GameState, events: readonly GameEvent[]): 
         if (event.type === "delayedTriggerCreated") newlyActivatedDelayedTriggers.set(event.trigger.id, true);
 
         if (!isTriggerEvent(event)) continue;
-        const candidates = [...(watchers[event.type] ?? []).filter((w) => !(event.type === "cardMoved" && event.after?.id === w.id)), ...moverWatchers(event)];
+        if (event.type === "turnStarted") {
+            currentState = { ...currentState, turnHistory: {} };
+        }
+        currentState = { ...currentState, turnHistory: { ...currentState.turnHistory, events: pushValue(currentState.turnHistory.events, event) } };
+
+        const candidates = [...(watchers[event.type] ?? []).filter((w) => !(event.type === "cardMoved" && event.after?.id === w.snap.id)), ...moverWatchers(event)];
         // Check for triggered abilities of permanents
-        for (const watcher of candidates) {
-            for (const ability of watcher.chars.abilities) {
-                if (ability.kind !== "triggered") continue;
-                if (!ability.triggerableZones.includes(watcher.zone)) continue;
-                if (ability.trigger.event !== event.type) continue;
-                if (ability.isManaAbility) continue; // TODO: triggered mana abilities (CR 605.1b) resolve inline, see finishManaAbilityResolution
-                const [result, bindings] = shouldTrigger(currentState, event, ability.trigger, watcher.id, watcher.controller);
-                if (!result) continue;
-                let triggerId: TriggerId;
-                [currentState, triggerId] = nextID<TriggerId>(currentState);
-                const newTrigger: PendingTrigger = { id: triggerId, ability, controlller: watcher.controller, event, lki: watcher, bindings };
-                pendingTriggers[watcher.controller] = pendingTriggers[watcher.controller] ? [...pendingTriggers[watcher.controller]!, newTrigger] : [newTrigger];
-                triggerAdded = true;
-            }
+        for (const { snap, ability, abilityKey } of candidates) {
+            if (ability.trigger.event !== event.type) continue;
+            if (ability.isManaAbility) continue; // TODO: triggered mana abilities (CR 605.1b) resolve inline, see finishManaAbilityResolution
+            const [result, bindings] = shouldTrigger(currentState, event, ability.trigger, snap.id, snap.controller);
+            if (!result) continue;
+            const timesTriggeredThisTurn = getTriggerHistory(currentState, abilityKey);
+            if (ability.limitPerTurn !== undefined && timesTriggeredThisTurn >= ability.limitPerTurn) continue;
+            currentState = {
+                ...currentState,
+                turnHistory: { ...currentState.turnHistory, abilityUses: withEntry(currentState.turnHistory.abilityUses ?? {}, abilityKey, timesTriggeredThisTurn + 1) },
+            };
+            let triggerId: TriggerId;
+            [currentState, triggerId] = nextID<TriggerId>(currentState);
+            const newTrigger: PendingTrigger = { id: triggerId, ability, controlller: snap.controller, event, lki: snap, bindings };
+            pendingTriggers[snap.controller] = pendingTriggers[snap.controller] ? [...pendingTriggers[snap.controller]!, newTrigger] : [newTrigger];
+            triggerAdded = true;
         }
 
         // Check for delayed triggers waiting for this event
@@ -53,7 +63,6 @@ export function detectTriggers(state: GameState, events: readonly GameEvent[]): 
         for (const delayedTrigger of delayedTriggers) {
             // Skip checking any delayed triggers that were created during this batch of events at a point after the event we are currently checking
             if (newlyActivatedDelayedTriggers.has(delayedTrigger.id) && !newlyActivatedDelayedTriggers.get(delayedTrigger.id)) continue;
-
             const [result, bindings] = shouldTrigger(currentState, event, delayedTrigger.template.trigger, delayedTrigger.source, delayedTrigger.controller, delayedTrigger.bindings);
             if (!result) continue;
             let triggerId: TriggerId;
@@ -86,34 +95,42 @@ export function detectTriggers(state: GameState, events: readonly GameEvent[]): 
 }
 
 function shouldTrigger(state: GameState, event: GameEvent, trigger: EventTrigger, source: ObjectId, controller: PlayerId, extraBindings: Bindings = {}): [boolean, Bindings] {
-    const bindings = { ...eventBindings(event), ...extraBindings };
-    const scope: EvalScope = {
-        source,
-        controller,
-        bindings,
-    };
-    return [isTrue(evalEventPredicate(state, scope, event, trigger.when)) && (!trigger.interveningIf || isTrue(evalCondition(state, scope, trigger.interveningIf))), bindings];
+    const scopeFor = (e: GameEvent): EvalScope => ({ source, controller, bindings: { ...eventBindings(e), ...extraBindings } });
+    const matches = (e: GameEvent) => isTrue(evalEventPredicate(state, scopeFor(e), e, trigger.when));
+
+    const scope = scopeFor(event);
+    const result =
+        matches(event) &&
+        (trigger.nth === undefined || compareNumbers((state.turnHistory.events ?? []).filter((e) => e.type === trigger.event && matches(e)).length, trigger.nth.op, trigger.nth.value)) &&
+        (!trigger.interveningIf || isTrue(evalCondition(state, scope, trigger.interveningIf)));
+
+    return [result, scope.bindings];
 }
 
-function liveWatchers(state: GameState): Partial<Record<TriggerEvent, ObjectSnapshot[]>> {
-    const watchers: Partial<Record<TriggerEvent, ObjectSnapshot[]>> = {};
+const getTriggerHistory = (state: GameState, abilityKey: EffectKey) => (state.turnHistory.abilityUses ? (state.turnHistory.abilityUses[abilityKey] ?? 0) : 0);
+
+function watchersOf(snapshot: ObjectSnapshot): Watcher[] {
+    return snapshot.chars.abilities.flatMap((ability, i) =>
+        ability.kind === "triggered" && !ability.isManaAbility && ability.triggerableZones.includes(snapshot.zone) ? [{ snap: snapshot, ability, abilityKey: snapshot.abilityKeys[i]! }] : [],
+    );
+}
+
+function liveWatchers(state: GameState): Partial<Record<TriggerEvent, Watcher[]>> {
+    const watchers: Partial<Record<TriggerEvent, Watcher[]>> = {};
     for (const obj of Object.values(state.objects)) {
         const snap = snapshotObject(state, obj.id);
         if (!snap) continue;
-        for (const ability of snap.chars.abilities) {
-            if (ability.kind !== "triggered") continue;
-            if (ability.isManaAbility) continue; // TODO: triggered mana abilities (CR 605.1b) resolve inline, see finishManaAbilityResolution
-            if (!ability.triggerableZones.includes(obj.zone)) continue;
-            const list = (watchers[ability.trigger.event] ??= []);
-            if (list.at(-1)?.id !== snap.id) list.push(snap);
+        for (const watcher of watchersOf(snap)) {
+            const list = (watchers[watcher.ability.trigger.event] ??= []);
+            list.push(watcher);
         }
     }
     return watchers;
 }
 
-function moverWatchers(event: TriggerGameEvent): ObjectSnapshot[] {
+function moverWatchers(event: TriggerGameEvent): Watcher[] {
     if (event.type !== "cardMoved") return [];
-    return [event.before, event.after].filter((s): s is ObjectSnapshot => s !== undefined);
+    return [event.before, event.after].flatMap((s) => (s ? watchersOf(s) : []));
 }
 
 // Eventually update event predicates to cover everything and change this type to TriggerGameEvent

@@ -1,11 +1,11 @@
 import type { Ability } from "./abilities";
+import type { ObjectSnapshot } from "./characteristics";
 import type { NonManaCost } from "./costs";
 import type { EffectTarget } from "./effects";
 import type { EffectId, ObjectId, PlayerId, RulesModKey, Timestamp } from "./ids";
 import type { Color, ManaCost } from "./mana";
 import type { ObjectPredicate, PlayerPredicate } from "./predicates";
 import type { ReplacementModification } from "./replacement";
-import type { ObjectSnapshot } from "./state";
 import type { CardType, Keyword, Zone } from "./vocabulary";
 
 export type Layer =

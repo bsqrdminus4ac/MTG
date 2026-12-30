@@ -6,7 +6,7 @@ import { applyReplacementDecision, beginReplacement, handleOptionalReplacementDe
 import { beginResolution } from "../../src/flow/resolution";
 import { performStateBasedActions } from "../../src/flow/stateBasedActions";
 import { advanceStep } from "../../src/flow/turn";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
 import type { Effect, EffectContext, PrimitiveEffect } from "../../src/model/effects";

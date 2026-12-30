@@ -1,14 +1,15 @@
 import type { OfKind } from "../core/util";
 import type { AbilityOfKind, DelayedTrigger } from "./abilities";
 import type { Bindings } from "./bindings";
-import type { CardDefinition, Characteristics } from "./cardDefinition";
+import type { CardDefinition, ObjectSnapshot } from "./characteristics";
 import type { ContinuousEffect, ReplacementData } from "./continuous";
 import type { CostComponent, TotalCost } from "./costs";
 import type { Decision, ReplacementContinuation } from "./decisions";
 import type { Effect, EffectContext, PrimitiveEffectProposal } from "./effects";
 import type { GameEvent, ProposedEvent } from "./events";
-import type { CardDefId, ObjectId, PlayerId, ReplacementBatchId, RulesModKey, StackId, Timestamp, TriggerId } from "./ids";
+import type { CardDefId, EffectKey, ObjectId, PlayerId, ReplacementBatchId, RulesModKey, StackId, Timestamp, TriggerId } from "./ids";
 import type { ManaPool } from "./mana";
+import type { TriggerGameEvent } from "./predicates";
 import type { Step, Zone } from "./vocabulary";
 
 /** A card (or token) in some zone. Everything mutable about it lives here, not on the definition. */
@@ -62,19 +63,6 @@ interface StackEntryBase {
 export interface SpellOnStack extends StackEntryBase {
     readonly kind: "spell";
     readonly ability: AbilityOfKind<"spell">;
-}
-
-export interface ObjectSnapshot {
-    readonly id: ObjectId; // the id at the time (may no longer exist)
-    readonly chars: Characteristics; // layered characteristics at that moment (name, colors, power, keywords)
-    readonly controller: PlayerId;
-    readonly owner: PlayerId;
-    readonly zone: Zone;
-    readonly tapped: boolean;
-    readonly damage: number;
-    readonly counters: Readonly<Record<string, number>>;
-    readonly timestamp: Timestamp;
-    readonly tookDeathtouchDamageThisTurn?: boolean;
 }
 
 export interface AbilityOnStack extends StackEntryBase {
@@ -244,6 +232,11 @@ export interface CostPaymentInProgress {
     resume: "cast" | "mana";
 }
 
+export interface TurnHistory {
+    readonly events?: readonly TriggerGameEvent[];
+    readonly abilityUses?: Readonly<Partial<Record<EffectKey, number>>>;
+}
+
 export interface GameState {
     readonly definitions: Readonly<Record<CardDefId, CardDefinition>>;
     readonly objects: Readonly<Record<ObjectId, GameObject>>;
@@ -261,6 +254,7 @@ export interface GameState {
     /** The question the engine is waiting on, if any. See decisions.ts. */
     readonly pending: Decision | null;
     readonly pendingTriggers: Readonly<Partial<Record<PlayerId, PendingTrigger[]>>>;
+    readonly turnHistory: TurnHistory;
 
     /** Single counter used to issue ObjectIds, StackIds and Timestamps, so everything is deterministic. */
     readonly nextId: number;

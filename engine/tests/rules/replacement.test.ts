@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
 import type { ProposedEvent } from "../../src/model/events";
 import { cardDefId, playerId, type ObjectId } from "../../src/model/ids";

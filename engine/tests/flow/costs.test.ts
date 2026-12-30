@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { calculateFinalCost, getLegalDiscardChoices, getLegalSacrificeChoices, startCostPayment } from "../../src/flow/costs";
 import type { AbilityOfKind } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition, ObjectSnapshot } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { TotalCost } from "../../src/model/costs";
 import { cardDefId, playerId, type ObjectId, type PlayerId } from "../../src/model/ids";
 import { emptyPool } from "../../src/model/mana";
-import type { GameState, ObjectSnapshot } from "../../src/model/state";
+import type { GameState } from "../../src/model/state";
 import { createGame } from "../../src/setup";
 import { moveDefinition } from "../helpers";
 

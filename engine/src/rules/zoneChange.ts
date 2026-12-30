@@ -1,7 +1,8 @@
 import { omitUndefined, withEntry, type OfKind } from "../core/util";
+import type { ObjectSnapshot } from "../model/characteristics";
 import type { ProposedEvent, ZoneChangeCause } from "../model/events";
 import type { ObjectId } from "../model/ids";
-import type { GameState, ObjectSnapshot } from "../model/state";
+import type { GameState } from "../model/state";
 import type { Zone } from "../model/vocabulary";
 import { moveObject, type EnteringState, type MoveResult } from "../model/zones";
 

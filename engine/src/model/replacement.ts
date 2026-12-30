@@ -1,15 +1,16 @@
 import type { FlowResult } from "../core/result";
 import { type OfKind } from "../core/util";
+import type { ObjectSnapshot } from "./characteristics";
 import { snapshotObject } from "./characteristics";
 import type { ReplacementContinuation } from "./decisions";
 import type { Amount, AsEntersEffect, Effect } from "./effects";
 import type { ProposedEvent } from "./events";
 import type { ProposedEventPredicate } from "./predicates";
-import type { GameState, ObjectSnapshot } from "./state";
+import type { GameState } from "./state";
 import type { Zone } from "./vocabulary";
 import { previewEntering } from "./zones";
 
-export type ReplacementModification = { kind: "replace"; when: ProposedEventPredicate; action: ReplacementAction; description: string; isOptional?: boolean };
+export type ReplacementModification = { kind: "replace"; when: ProposedEventPredicate; action: ReplacementAction; description: string; isOptional?: boolean; limitPerTurn?: number };
 
 export type EnterWithAction = { tapped?: boolean; counters?: Record<string, Amount> };
 export type AmountOp = { op: "set"; value: number } | { op: "add"; value: number } | { op: "subtract"; value: number } | { op: "multiply"; value: number; round: "up" | "down" };

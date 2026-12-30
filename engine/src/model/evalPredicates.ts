@@ -1,6 +1,7 @@
 import { goodResult, isTrue, type Result } from "../core/result";
 import { assertNever } from "../core/util";
 import { getObjectIdsFromBinding } from "./bindings";
+import type { ObjectSnapshot } from "./characteristics";
 import { snapshotObject } from "./characteristics";
 import type { EventOfType, GameEvent, ProposedEvent } from "./events";
 import type { PlayerId } from "./ids";
@@ -21,7 +22,7 @@ import {
     type StackPredicate,
 } from "./predicates";
 import { zoneChangeSubjectSnapshot } from "./replacement";
-import type { EvalScope, GameState, ObjectSnapshot, StackEntry } from "./state";
+import type { EvalScope, GameState, StackEntry } from "./state";
 
 export function evalPredicate<T extends { kind: string }>(predicate: Predicate<T>, evalFunc: (leaf: T) => Result<boolean>): Result<boolean> {
     if (!isCombinator(predicate)) return evalFunc(predicate);
@@ -139,6 +140,8 @@ function evalEventLeaf(state: GameState, scope: EvalScope, event: GameEvent, pre
             if (predicate.isCombatDamage !== undefined && event.isCombatDamage !== predicate.isCombatDamage) return goodResult(false);
             return goodResult(true);
         }
+        case "turnStarted":
+            return goodResult(event.type === "turnStarted" && (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.activePlayer, predicate.player))));
         case "stepStarted":
             return goodResult(event.type === "stepStarted" && event.step === predicate.step && (!predicate.player || isTrue(evalPlayerPredicate(state, scope, event.activePlayer, predicate.player))));
         case "cardDrawn":

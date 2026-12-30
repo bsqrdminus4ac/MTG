@@ -1,11 +1,11 @@
 import type { OfKind } from "../core/util";
 import type { Bindings } from "./bindings";
+import type { ObjectSnapshot } from "./characteristics";
 import type { Duration, StaticEffect } from "./continuous";
 import type { Cost } from "./costs";
 import type { Condition, Effect, TargetSpec } from "./effects";
 import type { DelayedTriggerId, EffectId, ObjectId, PlayerId } from "./ids";
-import type { EventLeaves, Predicate, TriggerEvent } from "./predicates";
-import type { ObjectSnapshot } from "./state";
+import type { EventLeaves, NumberTest, Predicate, TriggerEvent } from "./predicates";
 import type { Keyword, Zone } from "./vocabulary";
 
 export type Ability =
@@ -29,6 +29,7 @@ export type Ability =
           effects: readonly Effect[];
           triggerableZones: readonly Zone[];
           isManaAbility?: boolean; // If a triggered ability caused by a mana ability has no target and itself adds mana, it is also a mana ability
+          limitPerTurn?: number; // Don't know of any cards needing variable trigger limits - can swap to Amount if needed
           text: string;
       }>
     | Readonly<{ kind: "static"; effect: StaticEffect; activeZones: readonly Zone[] | "all"; text: string }>;
@@ -47,7 +48,7 @@ export interface ActivatableAbilityInfo {
 
 // To ensure bindings are consistent, require that predicates use the same event kind throughout for now,
 export type EventTrigger = {
-    [K in TriggerEvent]: Readonly<{ event: K; when: Predicate<EventLeaves[K]>; interveningIf?: Condition }>;
+    [K in TriggerEvent]: Readonly<{ event: K; when: Predicate<EventLeaves[K]>; interveningIf?: Condition; nth?: NumberTest }>;
 }[TriggerEvent];
 
 export interface DelayedTrigger {

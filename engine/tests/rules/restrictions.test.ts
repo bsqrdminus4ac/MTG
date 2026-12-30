@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { calculateFinalCost } from "../../src/flow/costs";
 import type { AbilityOfKind } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import type { ObjectMatch } from "../../src/model/continuous";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { ObjectPredicate } from "../../src/model/predicates";

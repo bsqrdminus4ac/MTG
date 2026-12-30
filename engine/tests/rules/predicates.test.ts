@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import { evalObjectPredicate, evalProposedEventPredicate } from "../../src/model/evalPredicates";
 import { cardDefId, playerId } from "../../src/model/ids";

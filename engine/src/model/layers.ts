@@ -1,11 +1,12 @@
 import { isTrue } from "../core/result";
 import { addToMapArray, assertNever } from "../core/util";
 import type { Ability, AbilityRef, GrantOrigin } from "./abilities";
-import type { Characteristics } from "./cardDefinition";
+import type { Characteristics } from "./characteristics";
+import { type ObjectSnapshot } from "./characteristics";
 import { isCharacteristicMod, LAYER_OF, LAYER_ORDER, type CharacteristicModification, type Duration, type Layer, type Modification, type ObjectMatch, type PlayerMatch } from "./continuous";
 import { evalObjectPredicate } from "./evalPredicates";
 import type { EffectId, EffectKey, ObjectId, PlayerId, Timestamp } from "./ids";
-import { getAllObjectsInZone, type EvalScope, type GameState, type ObjectSnapshot } from "./state";
+import { getAllObjectsInZone, type EvalScope, type GameState } from "./state";
 import type { Keyword } from "./vocabulary";
 
 export const storedKey = (id: EffectId) => `s:${id}` as EffectKey;
@@ -78,6 +79,7 @@ export function getMatchingObjects(state: GameState, cache: CacheInfo, scope: Ev
                 const snapshot: ObjectSnapshot = {
                     ...obj,
                     chars,
+                    abilityKeys: cache.get(objId)![1].map(({ ref }) => refKey(objId, ref)),
                 };
                 return isTrue(evalObjectPredicate(scope, snapshot, filter));
             }),
@@ -248,18 +250,10 @@ function applyModification(cache: CacheData, modification: ModificationInfo): Ca
         case "setPT":
             return [{ ...c, power: m.power, toughness: m.toughness }, a];
         case "addKeywords": {
-            let currentCache = cache;
-            m.keywords.forEach((keyword) => {
-                currentCache = grantAbility(currentCache, modification, { kind: "keyword", keyword });
-            });
-            return currentCache;
+            return m.keywords.reduce((currentCache, keyword, j) => grantAbility(currentCache, modification, { kind: "keyword", keyword }, j), cache);
         }
         case "addAbilities": {
-            let currentCache = cache;
-            m.abilities.forEach((a) => {
-                currentCache = grantAbility(currentCache, modification, a);
-            });
-            return currentCache;
+            return m.abilities.reduce((currentCache, a, j) => grantAbility(currentCache, modification, a, j), cache);
         }
         case "addTypes":
             return [{ ...c, types: [...new Set([...c.types, ...m.types])] }, a];
@@ -280,10 +274,10 @@ function applyModification(cache: CacheData, modification: ModificationInfo): Ca
     }
 }
 
-function grantAbility(cache: CacheData, mod: ModificationInfo, ability: Ability): CacheData {
+function grantAbility(cache: CacheData, mod: ModificationInfo, ability: Ability, grantIndex: number): CacheData {
     const [c, a] = cache;
     const newChars: Characteristics = { ...c, abilities: [...c.abilities, ability] };
-    const newAbilityRef: AbilityRef = { kind: "granted", from: mod.grantOrigin, index: mod.grantOffset };
+    const newAbilityRef: AbilityRef = { kind: "granted", from: mod.grantOrigin, index: mod.grantOffset + grantIndex };
     const newAbilities = [...a, { ref: newAbilityRef, ability }];
     return [newChars, newAbilities];
 }

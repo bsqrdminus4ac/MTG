@@ -1,6 +1,7 @@
 import { isTrue } from "../core/result";
 import { addToMapArray, assertNever } from "../core/util";
 import type { AbilityOfKind, AbilityRef } from "../model/abilities";
+import type { ObjectSnapshot } from "../model/characteristics";
 import { getAllAbilities, snapshotObject } from "../model/characteristics";
 import { isRulesModification, type RulesModData, type RulesModification } from "../model/continuous";
 import type { NonManaCost } from "../model/costs";
@@ -8,7 +9,7 @@ import { evalObjectPredicate, evalPlayerPredicate } from "../model/evalPredicate
 import type { EffectId, ObjectId, PlayerId, RulesModKey } from "../model/ids";
 import { refKey, storedKey } from "../model/layers";
 import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/mana";
-import type { AttackableTarget, EvalScope, GameState, ObjectSnapshot } from "../model/state";
+import type { AttackableTarget, EvalScope, GameState } from "../model/state";
 
 export const rulesModStoredKey = (id: EffectId, modIndex: number) => `${storedKey(id)}#${modIndex}` as RulesModKey;
 export const rulesModRefKey = (source: ObjectId, ref: AbilityRef, modIndex: number): RulesModKey => `${refKey(source, ref)}#${modIndex}` as RulesModKey;

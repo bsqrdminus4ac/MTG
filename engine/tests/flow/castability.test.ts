@@ -3,7 +3,7 @@ import { applyAction, submitAnswer } from "../../src/engine";
 import { checkActivatable, checkCastable, safePicks, type Demand } from "../../src/flow/castability";
 import { priorityOptions } from "../../src/flow/priority";
 import type { AbilityOfKind, AbilityRef } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { cardDefId, nextID, playerId, type ObjectId, type StackId } from "../../src/model/ids";
 import { refKey } from "../../src/model/layers";
 import type { GameState } from "../../src/model/state";

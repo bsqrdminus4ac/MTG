@@ -9,7 +9,7 @@ export const isCombinator = <T extends { kind: string }>(p: Predicate<T>): p is 
 
 export type Comparison = ">" | ">=" | "==" | "<" | "<=" | "!=";
 
-type NumberTest = { op: Comparison; value: number };
+export type NumberTest = { op: Comparison; value: number };
 
 export function compareNumbers(a: number, op: Comparison, b: number): boolean {
     switch (op) {
@@ -57,6 +57,7 @@ export type StackPredicate = Predicate<StackLeaf>;
 export type EventLeaves = {
     cardMoved: Readonly<{ kind: "cardMoved"; from?: Zone; to?: Zone; object?: ObjectPredicate }>;
     damageDealt: Readonly<{ kind: "damageDealt"; target?: ObjectPredicate | PlayerPredicate; source?: ObjectPredicate; amount?: NumberTest; isCombatDamage?: boolean }>;
+    turnStarted: Readonly<{ kind: "turnStarted"; player?: PlayerPredicate }>;
     stepStarted: Readonly<{ kind: "stepStarted"; step: Step; player?: PlayerPredicate }>;
     spellCast: Readonly<{ kind: "spellCast"; by?: PlayerPredicate; spell?: ObjectPredicate }>;
     abilityActivated: Readonly<{ kind: "abilityActivated"; by?: PlayerPredicate; source?: ObjectPredicate }>;
@@ -77,6 +78,7 @@ const TRIGGER_EVENT_KEYS: Record<TriggerEvent, true> = {
     damageDealt: true,
     spellCast: true,
     lifeChanged: true,
+    turnStarted: true,
     stepStarted: true,
     abilityActivated: true,
     attackDeclared: true,

@@ -3,7 +3,7 @@ import { clearStateProperty } from "../../src";
 import { submitAnswer } from "../../src/engine";
 import { beginCombat, beginDeclareBlockers, processCombatDamage, startCombatDamage } from "../../src/flow/combat";
 import { beginResolution } from "../../src/flow/resolution";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { hasKeyword, snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
 import type { GameEvent } from "../../src/model/events";

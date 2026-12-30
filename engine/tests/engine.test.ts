@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { applySequentially, fail, ok } from "../src/core/result";
 import { applyAction, submitAnswer } from "../src/engine";
 import type { AbilityOfKind } from "../src/model/abilities";
-import type { CardDefinition } from "../src/model/cardDefinition";
+import type { CardDefinition } from "../src/model/characteristics";
 import { getCharacteristics, snapshotObject } from "../src/model/characteristics";
 import { anyTarget, permanentOfType, type TargetFilter } from "../src/model/effects";
 import { cardDefId, playerId, type StackId } from "../src/model/ids";

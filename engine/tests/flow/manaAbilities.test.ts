@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { applyAction, submitAnswer } from "../../src/engine";
 import { activateManaAbility, couldHaveManaToPayCost } from "../../src/flow/manaAbilities";
 import type { AbilityOfKind } from "../../src/model/abilities";
-import type { CardDefinition } from "../../src/model/cardDefinition";
+import type { CardDefinition } from "../../src/model/characteristics";
 import { cardDefId, playerId } from "../../src/model/ids";
 import { createGame } from "../../src/setup";
 import { moveDefinition, moveObjectForTest as moveObject } from "../helpers";

@@ -467,6 +467,7 @@ describe("stack panel", () => {
                     sourceSnapshot: {
                         id: forestOnStack.newId,
                         chars: { ...forestCharacteristics, name: "Snapshot Forest" },
+                        abilityKeys: [],
                         controller: forestObject.controller,
                         owner: forestObject.owner,
                         counters: forestObject.counters,
