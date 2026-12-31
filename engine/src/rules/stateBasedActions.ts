@@ -1,9 +1,9 @@
 import { applySequentially, fail, ok, type ApplyResult } from "../core/result";
-import { withEntry, type OfKind } from "../core/util";
+import { addToMapArray, withEntry, type OfKind } from "../core/util";
 import type { ObjectSnapshot } from "../model/characteristics";
 import { snapshotObject } from "../model/characteristics";
 import type { GameEvent, ProposedEvent, ZoneChangeCause } from "../model/events";
-import type { ObjectId } from "../model/ids";
+import type { ObjectId, PlayerId } from "../model/ids";
 import type { GameState } from "../model/state";
 import { proposeZoneChange } from "./zoneChange";
 
@@ -142,7 +142,15 @@ function checkFor0Loyalty(snapshot: ObjectSnapshot): boolean {
     return snapshot.chars.types.includes("Planeswalker") && (snapshot.counters["loyalty"] ?? 0) <= 0;
 }
 
-//TODO: Legendary rule
+export function checkLegendaryRuleForPlayer(state: GameState, player: PlayerId): ObjectId[][] {
+    const legendaries: Map<string, ObjectId[]> = new Map();
+    for (const objId of state.battlefield) {
+        const snap = snapshotObject(state, objId);
+        if (!snap || snap.controller !== player || !snap.chars.supertypes.includes("Legendary")) continue;
+        addToMapArray(legendaries, snap.chars.name, objId);
+    }
+    return [...legendaries.values()].filter((group) => group.length > 1);
+}
 
 //TODO: Aura legality
 

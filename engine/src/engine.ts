@@ -16,6 +16,7 @@ import { applyManaCostChoiceDecision, cancelManaAbility, handleManaAbilityDecisi
 import { passPriority, playLand } from "./flow/priority";
 import { applyReplacementDecision, handleOptionalReplacementDecision, handleReplacementResolutionDecision } from "./flow/replacement";
 import { handleResolutionDecision } from "./flow/resolution";
+import { applyLegendarySacDecision } from "./flow/stateBasedActions";
 import { applyTriggerOrderingDecision, applyTriggerTargetingDecision } from "./flow/triggers";
 import { finishDiscard } from "./flow/turn";
 import type { Action } from "./model/actions";
@@ -166,6 +167,9 @@ function resume(state: GameState, then: Continuation, player: PlayerId, answer: 
             return handleOptionalReplacementDecision(state, answer.value);
         case "resolveReplacementEffect":
             return handleReplacementResolutionDecision(state, then.bindAs, answer);
+        case "dupeLegendaryChoice":
+            if (answer.kind !== "choose") return fail("expected a selection");
+            return applyLegendarySacDecision(state, answer.chosen, then.dupes);
         default:
             return assertNever(then); // narrows to never once every continuation kind has a case
     }

@@ -111,6 +111,7 @@ export type Continuation = Readonly<
     | { kind: "chooseReplacementEffect" }
     | { kind: "optionalReplacementEffect" }
     | { kind: "resolveReplacementEffect"; bindAs: string }
+    | { kind: "dupeLegendaryChoice"; dupes: readonly ObjectId[] }
 >;
 
 export type ReplacementContinuation =

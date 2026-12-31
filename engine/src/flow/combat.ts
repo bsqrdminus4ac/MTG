@@ -94,7 +94,7 @@ export function chooseAttackTargets(state: GameState): ApplyResult {
                 if (target.kind === "object") {
                     const obj = state.objects[target.id];
                     if (!obj) return [];
-                    return objectChoice(target.id, `Attack ${obj.controller}'s ${getCardName(state, target.id)} (#${target.id})`);
+                    return objectChoice(target.id, `Attack ${obj.controller}'s ${getCardName(state, target.id, true)}`);
                 } else {
                     return playerChoice(target.id, `Attack ${target.id}`);
                 }
@@ -110,7 +110,7 @@ export function chooseAttackTargets(state: GameState): ApplyResult {
                             id,
                             options,
                             player: next.turn.activePlayer,
-                            prompt: `Select target to attack with ${getCardName(next, attacker.id)} (#${attacker.id})`,
+                            prompt: `Select target to attack with ${getCardName(next, attacker.id, true)}`,
                             then: { kind: "selectAttackTargets" },
                             onCancel: { kind: "cancelAttacks" },
                         }),
