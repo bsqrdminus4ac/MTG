@@ -6,6 +6,7 @@ import { applyReplacementDecision, beginReplacement, handleOptionalReplacementDe
 import { beginResolution } from "../../src/flow/resolution";
 import { performStateBasedActions } from "../../src/flow/stateBasedActions";
 import { advanceStep } from "../../src/flow/turn";
+import * as amounts from "../../src/model/amounts";
 import type { CardDefinition } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
@@ -15,7 +16,6 @@ import { cardDefId, nextID, playerId, type ObjectId, type StackId } from "../../
 import type { ProposedEventPredicate } from "../../src/model/predicates";
 import type { AmountOp, ReplacementModification } from "../../src/model/replacement";
 import type { GameState, Target } from "../../src/model/state";
-import * as conditions from "../../src/rules/conditions";
 import { preparePrimitiveEffect } from "../../src/rules/effects";
 import { detectTriggers } from "../../src/rules/triggers";
 import { proposeZoneChange } from "../../src/rules/zoneChange";
@@ -430,13 +430,18 @@ describe("replacement flow", () => {
     });
 
     test("asks the optional replacement's controller when the event affects an opponent", () => {
-        const optionalDrawReplacement = replacementCard("optional-opponent-draw", "Optional Opponent Draw", { kind: "matchingPlayers", filter: { kind: "anyPlayer" } }, {
-            kind: "replace",
-            when: { kind: "drawCard" },
-            action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
-            description: "You may replace that draw.",
-            isOptional: true,
-        });
+        const optionalDrawReplacement = replacementCard(
+            "optional-opponent-draw",
+            "Optional Opponent Draw",
+            { kind: "matchingPlayers", filter: { kind: "anyPlayer" } },
+            {
+                kind: "replace",
+                when: { kind: "drawCard" },
+                action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
+                description: "You may replace that draw.",
+                isOptional: true,
+            },
+        );
         const state = setupDrawState([optionalDrawReplacement], 0);
 
         const waiting = performCardDraw(state, bob, { kind: "spellResolved" });
@@ -446,13 +451,18 @@ describe("replacement flow", () => {
     });
 
     test("asks the optional replacement's controller after it is selected from a choice", () => {
-        const optionalDrawReplacement = replacementCard("optional-selected-opponent-draw", "Optional Selected Draw", { kind: "matchingPlayers", filter: { kind: "anyPlayer" } }, {
-            kind: "replace",
-            when: { kind: "drawCard" },
-            action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
-            description: "You may replace that draw.",
-            isOptional: true,
-        });
+        const optionalDrawReplacement = replacementCard(
+            "optional-selected-opponent-draw",
+            "Optional Selected Draw",
+            { kind: "matchingPlayers", filter: { kind: "anyPlayer" } },
+            {
+                kind: "replace",
+                when: { kind: "drawCard" },
+                action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
+                description: "You may replace that draw.",
+                isOptional: true,
+            },
+        );
         const mandatoryDrawReplacement = replaceDrawWithLife("mandatory-opponent-draw", "Mandatory Opponent Draw", 2);
         const state = setupDrawState([optionalDrawReplacement, mandatoryDrawReplacement], 0);
 
@@ -481,40 +491,53 @@ describe("replacement flow", () => {
         const pickOption = pickDecision.options[0];
         if (!pickOption) throw new Error("Expected a replacement option");
 
-        expect(submitAnswer(pick.state, {
-            player: bob,
-            decision: pickDecision.id,
-            answer: { kind: "choose", selected: [pickOption.id] },
-        }).ok).toBe(false);
-        expect(submitAnswer(pick.state, {
-            player: alice,
-            decision: (pickDecision.id + 1) as typeof pickDecision.id,
-            answer: { kind: "choose", selected: [pickOption.id] },
-        }).ok).toBe(false);
+        expect(
+            submitAnswer(pick.state, {
+                player: bob,
+                decision: pickDecision.id,
+                answer: { kind: "choose", selected: [pickOption.id] },
+            }).ok,
+        ).toBe(false);
+        expect(
+            submitAnswer(pick.state, {
+                player: alice,
+                decision: (pickDecision.id + 1) as typeof pickDecision.id,
+                answer: { kind: "choose", selected: [pickOption.id] },
+            }).ok,
+        ).toBe(false);
         expect(pick.state.pending?.id).toBe(pickDecision.id);
 
-        const optionalReplacement = replacementCard("validate-optional-draw", "Validate Optional Draw", { kind: "matchingPlayers", filter: { kind: "anyPlayer" } }, {
-            kind: "replace",
-            when: { kind: "drawCard" },
-            action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
-            description: "You may replace that draw.",
-            isOptional: true,
-        });
+        const optionalReplacement = replacementCard(
+            "validate-optional-draw",
+            "Validate Optional Draw",
+            { kind: "matchingPlayers", filter: { kind: "anyPlayer" } },
+            {
+                kind: "replace",
+                when: { kind: "drawCard" },
+                action: { kind: "instead", do: [{ kind: "gainLife", who: { kind: "player", who: "controller" }, amount: 1 }] },
+                description: "You may replace that draw.",
+                isOptional: true,
+            },
+        );
         const optionalState = setupDrawState([optionalReplacement], 0);
         const yesNo = performCardDraw(optionalState, alice, { kind: "spellResolved" });
         if (!yesNo.ok || yesNo.status !== "waiting" || yesNo.state.pending?.kind !== "yesNo") throw new Error("Expected a replacement yes/no decision");
         const yesNoDecision = yesNo.state.pending;
 
-        expect(submitAnswer(yesNo.state, {
-            player: bob,
-            decision: yesNoDecision.id,
-            answer: { kind: "yesNo", value: true },
-        }).ok).toBe(false);
-        expect(submitAnswer(yesNo.state, {
-            player: alice,
-            decision: (yesNoDecision.id + 1) as typeof yesNoDecision.id,
-            answer: { kind: "yesNo", value: true },
-        }).ok).toBe(false);
+        expect(
+            submitAnswer(yesNo.state, {
+                player: bob,
+                decision: yesNoDecision.id,
+                answer: { kind: "yesNo", value: true },
+            }).ok,
+        ).toBe(false);
+        expect(
+            submitAnswer(yesNo.state, {
+                player: alice,
+                decision: (yesNoDecision.id + 1) as typeof yesNoDecision.id,
+                answer: { kind: "yesNo", value: true },
+            }).ok,
+        ).toBe(false);
         expect(yesNo.state.pending?.id).toBe(yesNoDecision.id);
     });
 
@@ -579,7 +602,10 @@ describe("replacement flow", () => {
 
         const result = beginReplacement(
             activeBobState,
-            [{ kind: "draw", player: alice }, { kind: "draw", player: bob }],
+            [
+                { kind: "draw", player: alice },
+                { kind: "draw", player: bob },
+            ],
             { kind: "spellResolved" },
         );
 
@@ -716,9 +742,7 @@ describe("replacement flow", () => {
     });
 
     test("draws exactly two cards when a draw is replaced with drawing two", () => {
-        const drawTwoReplacement = replaceDrawWithEffects("replace-draw-with-two", "Draw Two Replacement", [
-            { kind: "draw", who: { kind: "player", who: "controller" }, count: 2 },
-        ]);
+        const drawTwoReplacement = replaceDrawWithEffects("replace-draw-with-two", "Draw Two Replacement", [{ kind: "draw", who: { kind: "player", who: "controller" }, count: 2 }]);
         const state = setupDrawState([drawTwoReplacement], 3);
 
         const result = complete(performCardDraw(state, alice, { kind: "spellResolved" }));
@@ -1797,7 +1821,7 @@ describe("replacement flow coverage", () => {
         if (!source) throw new Error("Expected Bob's replacement source on the battlefield");
         const event = proposeZoneChange(state, creatureCard, "battlefield", { kind: "effect" });
         if (!event) throw new Error("Expected the entering creature to have a zone change");
-        const resolveAmountSpy = vi.spyOn(conditions, "resolveAmount");
+        const resolveAmountSpy = vi.spyOn(amounts, "evalAmount");
 
         try {
             const result = complete(beginReplacement(state, [{ ...event, bindings: { counterAmount: 4 } }], { kind: "resolveEffect" }));

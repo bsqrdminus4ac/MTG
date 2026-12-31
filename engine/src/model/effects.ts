@@ -1,12 +1,14 @@
 import { capitalize, type OfKind } from "../core/util";
 import type { Ability, DelayedTriggerTemplate, ReflexiveTriggerTemplate } from "./abilities";
+import type { Amount } from "./amounts";
 import type { Binding, Bindings } from "./bindings";
 import type { ObjectSnapshot } from "./characteristics";
+import type { Condition } from "./conditions";
 import type { AppliedEffect, Duration, ResolvedAppliedEffect } from "./continuous";
 import type { ProposedEvent } from "./events";
 import type { RulesModKey } from "./ids";
 import type { ManaType } from "./mana";
-import type { Comparison, EventPredicate, ObjectPredicate, PlayerPredicate, Predicate, StackPredicate } from "./predicates";
+import type { ObjectPredicate, PlayerPredicate, StackPredicate } from "./predicates";
 import type { EnterWithAction } from "./replacement";
 import type { EvalScope, Target } from "./state";
 import { DAMAGEABLE_TYPES, type PermanentType, type Zone } from "./vocabulary";
@@ -162,16 +164,6 @@ export const mayDo = (who: EffectTarget, prompt: string, bindAs: string, then: r
 };
 
 export const YOU: EffectTarget = { kind: "player", who: "controller" };
-
-type ConditionLeaf =
-    | { kind: "flag"; name: string }
-    | { kind: "compare"; left: Amount; op: Comparison; right: Amount }
-    | { kind: "canPayLife"; amount: Amount }
-    | { kind: "numMatchingEventsThisTurn"; op: Comparison; num: Amount; matching: EventPredicate };
-
-export type Condition = Predicate<ConditionLeaf>;
-
-export type Amount = number | BindingRef;
 
 /** Everything an effect can see while its ability resolves. */
 export interface EffectContext extends EvalScope {

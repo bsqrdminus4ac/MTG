@@ -1,5 +1,6 @@
 import { fail, goodResult, isTrue, type Result } from "../core/result";
 import { assertNever, pushValue, type OfKind } from "../core/util";
+import { evalAmount } from "../model/amounts";
 import { getAllAbilities } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import type { Effect } from "../model/effects";
@@ -8,7 +9,6 @@ import type { GameEvent, ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { zoneChangeSubjectSnapshot, type AmountOp, type EnterWithAction } from "../model/replacement";
 import type { EvalScope, GameState } from "../model/state";
-import { resolveAmount } from "./conditions";
 import { getActiveRulesModifications, rulesModAffectsObject, rulesModAffectsPlayer, rulesModRefKey } from "./rulesModifications";
 
 export type ReplacementStep =
@@ -241,7 +241,7 @@ export function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, 
     let counters: Record<string, number> = { ...event.enteringWith?.counters };
     const ctx: EvalScope = { ...scope, bindings: event.bindings ?? scope.bindings };
     for (const [counterType, amount] of Object.entries(changes.counters ?? {})) {
-        const resolvedAmount = resolveAmount(state, ctx, amount);
+        const resolvedAmount = evalAmount(state, ctx, amount);
         if (!resolvedAmount.ok) return resolvedAmount;
         const newAmount = (counters[counterType] ?? 0) + resolvedAmount.value;
         if (newAmount <= 0) delete counters[counterType];

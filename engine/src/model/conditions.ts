@@ -1,23 +1,27 @@
-import { type Result, goodResult, isTrue } from "../core/result";
+import { goodResult, isTrue, type Result } from "../core/result";
 import { assertNever } from "../core/util";
-import { getCountBinding, getFlagBinding } from "../model/bindings";
-import type { Amount, Condition } from "../model/effects";
-import { evalEventPredicate } from "../model/evalPredicates";
-import { compareNumbers } from "../model/predicates";
-import type { EvalScope, GameState } from "../model/state";
+import { evalAmount, type Amount } from "./amounts";
+import { getFlagBinding } from "./bindings";
+import { evalEventPredicate } from "./evalPredicates";
+import { compareNumbers, type Comparison, type EventPredicate, type Predicate } from "./predicates";
+import type { EvalScope, GameState } from "./state";
 
-export const resolveAmount = (state: GameState, ctx: EvalScope, amount: Amount): Result<number> => {
-    return typeof amount === "number" ? goodResult(amount) : getCountBinding(ctx.bindings, amount.name);
-};
+export type ConditionLeaf =
+    | { kind: "flag"; name: string }
+    | { kind: "compare"; left: Amount; op: Comparison; right: Amount }
+    | { kind: "canPayLife"; amount: Amount }
+    | { kind: "numMatchingEventsThisTurn"; op: Comparison; num: Amount; matching: EventPredicate };
+
+export type Condition = Predicate<ConditionLeaf>;
 
 export function evalCondition(state: GameState, scope: EvalScope, c: Condition): Result<boolean> {
     switch (c.kind) {
         case "flag":
             return getFlagBinding(scope.bindings, c.name);
         case "compare": {
-            const left = resolveAmount(state, scope, c.left);
+            const left = evalAmount(state, scope, c.left);
             if (!left.ok) return left;
-            const right = resolveAmount(state, scope, c.right);
+            const right = evalAmount(state, scope, c.right);
             if (!right.ok) return right;
             return goodResult(compareNumbers(left.value, c.op, right.value));
         }
@@ -37,12 +41,12 @@ export function evalCondition(state: GameState, scope: EvalScope, c: Condition):
             return goodResult(c.kind === "all" ? values.every(Boolean) : values.some(Boolean));
         }
         case "canPayLife": {
-            const a = resolveAmount(state, scope, c.amount);
+            const a = evalAmount(state, scope, c.amount);
             if (!a.ok) return a;
             return goodResult((state.players[scope.controller]?.life ?? 0) >= a.value);
         }
         case "numMatchingEventsThisTurn": {
-            const num = resolveAmount(state, scope, c.num);
+            const num = evalAmount(state, scope, c.num);
             if (!num.ok) return num;
             if (num.value <= 0 || !state.turnHistory.events) return goodResult(true);
             return goodResult(compareNumbers(state.turnHistory.events.filter((event) => isTrue(evalEventPredicate(state, scope, event, c.matching))).length, c.op, num.value));

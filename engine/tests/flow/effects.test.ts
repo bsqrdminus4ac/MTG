@@ -4,14 +4,15 @@ import { beginReplacement } from "../../src/flow/replacement";
 import { beginResolution, handleResolutionDecision, runResolution } from "../../src/flow/resolution";
 import { onEnterStep } from "../../src/flow/turn";
 import type { AbilityOfKind } from "../../src/model/abilities";
+import { evalAmount, type Amount } from "../../src/model/amounts";
 import type { CardDefinition } from "../../src/model/characteristics";
 import { getCharacteristics, snapshotObject } from "../../src/model/characteristics";
-import { mayDo, type Amount, type Effect, type EffectContext, type PrimitiveEffect } from "../../src/model/effects";
+import { mayDo, type Effect, type EffectContext, type PrimitiveEffect } from "../../src/model/effects";
 import type { GameEvent } from "../../src/model/events";
 import { cardDefId, nextID, playerId, type CardDefId, type ObjectId, type StackId } from "../../src/model/ids";
+import { resolvePlayers } from "../../src/model/references";
 import type { GameState, Target } from "../../src/model/state";
-import { resolveAmount } from "../../src/rules/conditions";
-import { executeInlineOperation, preparePrimitiveEffect, resolvePlayers } from "../../src/rules/effects";
+import { executeInlineOperation, preparePrimitiveEffect } from "../../src/rules/effects";
 import { damageObject, damagePlayer } from "../../src/rules/primitives";
 import { createGame } from "../../src/setup";
 import { moveObjectForTest as moveObject } from "../helpers";
@@ -193,7 +194,7 @@ describe("resolveAmount", () => {
         const amount: Amount = { kind: "bound", name: "amount" };
         const ctx = { ...context(state, source), bindings: { amount: 4 } };
 
-        expect(resolveAmount(state, ctx, amount)).toEqual({ ok: true, value: 4 });
+        expect(evalAmount(state, ctx, amount)).toEqual({ ok: true, value: 4 });
     });
 
     test("resolves a bound list to its length", () => {
@@ -211,7 +212,7 @@ describe("resolveAmount", () => {
             },
         };
 
-        expect(resolveAmount(state, ctx, amount)).toEqual({ ok: true, value: 3 });
+        expect(evalAmount(state, ctx, amount)).toEqual({ ok: true, value: 3 });
     });
 
     test("returns an error for an unbound name", () => {
@@ -219,7 +220,7 @@ describe("resolveAmount", () => {
         const source = state.players[alice]!.library.at(-1)!;
         const amount: Amount = { kind: "bound", name: "missing" };
 
-        expect(resolveAmount(state, context(state, source), amount)).toEqual({
+        expect(evalAmount(state, context(state, source), amount)).toEqual({
             ok: false,
             error: "Unbound name 'missing'",
         });

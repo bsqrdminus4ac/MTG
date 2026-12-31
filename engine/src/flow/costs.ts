@@ -1,6 +1,7 @@
 import { done, doneFromApply, fail, goodResult, isTrue, ok, type ApplyResult, type FlowResult, type Result } from "../core/result";
 import { assertNever, clearStateProperty, withEntry } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
+import { evalAmount } from "../model/amounts";
 import type { Bindings } from "../model/bindings";
 import { getFlagBinding } from "../model/bindings";
 import type { ObjectSnapshot } from "../model/characteristics";
@@ -12,7 +13,6 @@ import type { ObjectId, PlayerId } from "../model/ids";
 import { combineManaCosts, payMana, type ManaCost } from "../model/mana";
 import type { ObjectPredicate } from "../model/predicates";
 import type { CostPaymentInProgress, EvalScope, GameState } from "../model/state";
-import { resolveAmount } from "../rules/conditions";
 import { tapPermanent } from "../rules/primitives";
 import { getTotalCostModifications } from "../rules/rulesModifications";
 import { runManaAbilityResolution } from "./manaAbilities";
@@ -58,7 +58,7 @@ function resolveOptionals(state: GameState, scope: EvalScope, costs: Cost): Excl
 
 function resolveCost(state: GameState, scope: EvalScope, cost: Exclude<CostComponent, { kind: "optional" | "mana" }>): Result<ResolvedCostComponent> {
     if (cost.kind === "payLife" || cost.kind === "sacrifice" || cost.kind === "discard") {
-        const amount = resolveAmount(state, scope, cost.amount);
+        const amount = evalAmount(state, scope, cost.amount);
         return amount.ok ? goodResult({ ...cost, amount: amount.value }) : amount;
     }
     return goodResult(cost);

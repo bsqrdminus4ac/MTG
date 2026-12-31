@@ -1,4 +1,4 @@
-import type { Amount } from "./effects";
+import type { Amount } from "./amounts";
 import type { ObjectId } from "./ids";
 import type { ManaCost } from "./mana";
 import type { ObjectPredicate } from "./predicates";

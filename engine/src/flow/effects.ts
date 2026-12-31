@@ -1,14 +1,16 @@
 import { ask, done, fail, isTrue, type Failure, type FlowResult } from "../core/result";
 import { assertNever, withEntry, type OfKind } from "../core/util";
+import { evalAmount } from "../model/amounts";
 import { type Binding, type Bindings } from "../model/bindings";
 import { getCardName, snapshotObject } from "../model/characteristics";
+import { evalCondition } from "../model/conditions";
 import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation, type ReplacementContinuation } from "../model/decisions";
 import { isMoveEffect, isPrimitiveEffect, moveEffectDestinations, type Effect, type EffectContext, type PrimitiveEffectProposal } from "../model/effects";
 import { evalObjectPredicate } from "../model/evalPredicates";
 import type { GameEvent } from "../model/events";
+import { resolveEffectTargets } from "../model/references";
 import { type Frame, type GameState, type Target } from "../model/state";
-import { evalCondition, resolveAmount } from "../rules/conditions";
-import { executeInlineOperation, preparePrimitiveEffect, resolveEffectTargets } from "../rules/effects";
+import { executeInlineOperation, preparePrimitiveEffect } from "../rules/effects";
 import { openDecision } from "../rules/pending";
 import { updateEntersWith } from "../rules/replacement";
 import { beginReplacement } from "./replacement";
@@ -182,9 +184,9 @@ function executeChoiceEffect(state: GameState, ctx: EffectContext, effect: Extra
     if (!chooserResult.ok) return fail(chooserResult.error);
     if (chooserResult.value.length !== 1 || chooserResult.value[0]?.kind !== "player") return fail("Chooser of effects must be a single player");
     const chooser = chooserResult.value[0].id;
-    const minAmount = resolveAmount(state, ctx, effect.min);
+    const minAmount = evalAmount(state, ctx, effect.min);
     if (!minAmount.ok) return minAmount;
-    const maxAmount = resolveAmount(state, ctx, effect.max);
+    const maxAmount = evalAmount(state, ctx, effect.max);
     if (!maxAmount.ok) return maxAmount;
     if (effect.from.kind === "hand") {
         // Only option for now
