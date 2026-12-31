@@ -1,13 +1,13 @@
 import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
 import { assertNever, omitUndefined, withEntry } from "../core/util";
-import { evalAmount } from "../model/amounts";
 import { getChoiceBinding, getObjectIdsFromBinding, type Bindings } from "../model/bindings";
 import { getCardName, hasPermanentType, snapshotObject } from "../model/characteristics";
 import type { ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext, EffectTarget, PrimitiveEffect, PrimitiveEffectOperation, PrimitiveEffectProposal } from "../model/effects";
+import { evalAmount } from "../model/evaluation/amounts";
+import { resolveEffectTargets } from "../model/evaluation/references";
 import type { ProposedEvent } from "../model/events";
 import type { ManaType } from "../model/mana";
-import { resolveEffectTargets } from "../model/references";
 import { type GameState, type Target } from "../model/state";
 import { addContinuousEffect } from "./continuousEffects";
 import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";

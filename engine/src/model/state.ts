@@ -6,10 +6,10 @@ import type { ContinuousEffect, ReplacementData } from "./continuous";
 import type { CostComponent, TotalCost } from "./costs";
 import type { Decision, ReplacementContinuation } from "./decisions";
 import type { Effect, EffectContext, PrimitiveEffectProposal } from "./effects";
+import type { TriggerGameEvent } from "./evaluation/predicates";
 import type { GameEvent, ProposedEvent } from "./events";
 import type { CardDefId, EffectKey, ObjectId, PlayerId, ReplacementBatchId, RulesModKey, StackId, Timestamp, TriggerId } from "./ids";
 import type { ManaPool } from "./mana";
-import type { TriggerGameEvent } from "./predicates";
 import type { Step, Zone } from "./vocabulary";
 
 /** A card (or token) in some zone. Everything mutable about it lives here, not on the definition. */
@@ -235,6 +235,7 @@ export interface CostPaymentInProgress {
 export interface TurnHistory {
     readonly events?: readonly TriggerGameEvent[];
     readonly abilityUses?: Readonly<Partial<Record<EffectKey, number>>>;
+    readonly lastKnown?: Readonly<Partial<Record<ObjectId, ObjectSnapshot>>>;
 }
 
 export interface GameState {

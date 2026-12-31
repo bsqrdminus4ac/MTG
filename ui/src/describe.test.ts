@@ -5,6 +5,7 @@ import { ALICE, newDemoGame } from "./demo";
 import {
     describeAction,
     describeAllEffects,
+    describeAmount,
     describeChoiceValue,
     describeCost,
     describeEffect,
@@ -22,6 +23,22 @@ describe("text describers", () => {
         expect(describeManaCost({ generic: 1, pips: ["G"] })).toBe("{1}{G}");
         expect(describeManaCost({ generic: 0, pips: ["R"] })).toBe("{R}");
         expect(describeManaCost({ generic: 0, pips: [] })).toBe("{0}");
+    });
+
+    test("amounts", () => {
+        expect(describeAmount(3)).toBe("3");
+        expect(describeAmount({ kind: "bound", name: "chosen" })).toBe("$chosen");
+        expect(describeAmount({ kind: "count", filter: { kind: "hasType", type: "Creature" }, zones: ["battlefield", "graveyard"] }))
+            .toBe("the number of an object that is a creature in battlefield or graveyard");
+        expect(describeAmount({ kind: "characteristic", of: { kind: "self" }, which: "power" }))
+            .toBe("the power of this object");
+        expect(describeAmount({ kind: "counters", on: { kind: "self" }, counter: "+1/+1" }))
+            .toBe("the number of +1/+1 counters on this object");
+        expect(describeAmount({ kind: "playerValue", who: "controller", which: "life" })).toBe("your life total");
+        expect(describeAmount({ kind: "sum", of: [1, { kind: "bound", name: "chosen" }] }))
+            .toBe("the sum of 1, $chosen");
+        expect(describeAmount({ kind: "divide", of: { kind: "bound", name: "chosen" }, by: 2, round: "down" }))
+            .toBe("$chosen divided by 2, rounded down");
     });
 
     test("cost components", () => {
@@ -357,6 +374,7 @@ describe("text describers", () => {
         if (!forestChars) throw new Error("Expected Forest characteristics");
         const source = {
             id: forestObject.id,
+            definitionId: forestObject.definitionId,
             chars: forestChars,
             abilityKeys: [],
             controller: forestObject.controller,

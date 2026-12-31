@@ -1,14 +1,14 @@
 import { capitalize, type OfKind } from "../core/util";
 import type { Ability, DelayedTriggerTemplate, ReflexiveTriggerTemplate } from "./abilities";
-import type { Amount } from "./amounts";
 import type { Binding, Bindings } from "./bindings";
 import type { ObjectSnapshot } from "./characteristics";
-import type { Condition } from "./conditions";
 import type { AppliedEffect, Duration, ResolvedAppliedEffect } from "./continuous";
+import type { Amount } from "./evaluation/amounts";
+import type { Condition } from "./evaluation/conditions";
+import type { ObjectPredicate, PlayerPredicate, StackPredicate } from "./evaluation/predicates";
 import type { ProposedEvent } from "./events";
 import type { RulesModKey } from "./ids";
 import type { ManaType } from "./mana";
-import type { ObjectPredicate, PlayerPredicate, StackPredicate } from "./predicates";
 import type { EnterWithAction } from "./replacement";
 import type { EvalScope, Target } from "./state";
 import { DAMAGEABLE_TYPES, type PermanentType, type Zone } from "./vocabulary";

@@ -8,6 +8,7 @@ import {
     type Action,
     type Amount,
     type AmountOp,
+    type AmountRef,
     type Answer,
     type AppliedEffect,
     type ChoiceValue,
@@ -30,6 +31,7 @@ import {
     type Modification,
     type ObjectId,
     type ObjectPredicate,
+    type NumberTest,
     type PlayerPredicate,
     type ProposedEvent,
     type ProposedEventPredicate,
@@ -471,6 +473,8 @@ function describeObjectCondition(predicate: ObjectPredicate): string {
             return "is this object";
         case "isBound":
             return `is bound as ${predicate.as}`;
+        case "numericCharacteristicMatches":
+            return `has ${predicate.characteristic === "manaValue" ? "mana value" : predicate.characteristic} ${describeNumberTest(predicate.matches)}`;
         default:
             return unreachable(predicate);
     }
@@ -584,16 +588,8 @@ function describePlayerAction(predicate: PlayerPredicate | undefined, verb: stri
     return `a qualifying player ${thirdPersonVerb}`;
 }
 
-function describeNumberTest(test: { op: Comparison; value: number }): string {
-    const operators: Readonly<Record<Comparison, string>> = {
-        ">": "more than",
-        ">=": "at least",
-        "==": "exactly",
-        "!=": "other than",
-        "<": "less than",
-        "<=": "at most",
-    };
-    return `${operators[test.op]} ${test.value}`;
+function describeNumberTest(test: NumberTest): string {
+    return describeAmountTest(test.op, test.value);
 }
 
 function describeAmountTest(op: Comparison, amount: Amount): string {
@@ -608,16 +604,19 @@ function describeAmountTest(op: Comparison, amount: Amount): string {
     return `${operators[op]} ${describeAmount(amount)}`;
 }
 
-function describeDeltaTest(test: { op: Comparison; value: number }): string {
-    const operators: Readonly<Record<Comparison, string>> = {
-        ">": "more than",
-        ">=": "at least",
-        "==": "exactly",
-        "!=": "other than",
-        "<": "less than",
-        "<=": "at most",
-    };
-    return `${operators[test.op]} ${signed(test.value)}`;
+function describeDeltaTest(test: NumberTest): string {
+    if (typeof test.value === "number") {
+        const operators: Readonly<Record<Comparison, string>> = {
+            ">": "more than",
+            ">=": "at least",
+            "==": "exactly",
+            "!=": "other than",
+            "<": "less than",
+            "<=": "at most",
+        };
+        return `${operators[test.op]} ${signed(test.value)}`;
+    }
+    return describeAmountTest(test.op, test.value);
 }
 
 function indefiniteArticle(noun: string): "a" | "an" {
@@ -675,7 +674,68 @@ function stripEventTiming(description: string): string {
 }
 
 export function describeAmount(a: Amount): string {
-    return typeof a === "number" ? String(a) : `$${a.name}`;
+    if (typeof a === "number") return String(a);
+    switch (a.kind) {
+        case "bound":
+            return `$${a.name}`;
+        case "count": {
+            const zones = a.zones ?? ["battlefield"];
+            return `the number of ${describeObjectPredicate(a.filter)} in ${zones.join(" or ")}`;
+        }
+        case "characteristic":
+            return `the ${a.which === "manaValue" ? "mana value" : a.which} of ${describeAmountRef(a.of)}`;
+        case "counters": {
+            const counters = a.counter ? ` ${a.counter} counters` : " counters";
+            return `the number of${counters} on ${describeAmountRef(a.on)}`;
+        }
+        case "playerValue": {
+            const player = describePlayerRef(a.who);
+            const which = a.which === "life" ? "life" : a.which === "handSize" ? "cards in hand" : "cards in graveyard";
+            if (a.which === "life") {
+                return a.who === "controller" ? "your life total" : `${player}'s life total`;
+            }
+            return a.who === "controller"
+                ? `the number of ${which} you have`
+                : `the number of ${which} ${player} has`;
+        }
+        case "eventCount": {
+            const event = stripEventTiming(describeEventPredicate(a.matching));
+            return `the number of events this turn matching ${event}`;
+        }
+        case "sum":
+            return `the sum of ${a.of.map(describeAmount).join(", ")}`;
+        case "product":
+            return `the product of ${a.of.map(describeAmount).join(", ")}`;
+        case "min":
+            return `the minimum of ${a.of.map(describeAmount).join(", ")}`;
+        case "max":
+            return `the maximum of ${a.of.map(describeAmount).join(", ")}`;
+        case "divide":
+            return `${describeAmount(a.of)} divided by ${a.by}, rounded ${a.round}`;
+        default:
+            return unreachable(a);
+    }
+}
+
+function describeAmountRef(ref: AmountRef): string {
+    if (ref.kind === "affected") return "affected objects";
+    if (ref.kind === "object") return ref.snapshot.chars.name;
+    return describeEffectTarget(ref);
+}
+
+function describePlayerRef(player: "controller" | "owner" | "eachOpponent" | "eachPlayer"): string {
+    switch (player) {
+        case "controller":
+            return "you";
+        case "owner":
+            return "this object's owner";
+        case "eachOpponent":
+            return "each opponent";
+        case "eachPlayer":
+            return "each player";
+        default:
+            return unreachable(player);
+    }
 }
 
 export function describeEffectChoice(e: Extract<Effect, { kind: "choose" }>): string {

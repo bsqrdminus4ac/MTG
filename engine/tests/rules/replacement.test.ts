@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { CardDefinition } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
+import type { ProposedEventPredicate } from "../../src/model/evaluation/predicates";
 import type { ProposedEvent } from "../../src/model/events";
 import { cardDefId, playerId, type ObjectId } from "../../src/model/ids";
-import type { ProposedEventPredicate } from "../../src/model/predicates";
 import type { ReplacementModification } from "../../src/model/replacement";
 import type { GameState } from "../../src/model/state";
 import { replacementsAffectingEvent } from "../../src/rules/replacement";

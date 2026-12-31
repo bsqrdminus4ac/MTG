@@ -1,10 +1,10 @@
 import { fail, goodResult, isTrue, type Result } from "../core/result";
 import { assertNever, pushValue, type OfKind } from "../core/util";
-import { evalAmount } from "../model/amounts";
 import { getAllAbilities } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import type { Effect } from "../model/effects";
-import { evalProposedEventPredicate } from "../model/evalPredicates";
+import { evalAmount } from "../model/evaluation/amounts";
+import { evalProposedEventPredicate } from "../model/evaluation/evalPredicates";
 import type { GameEvent, ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { zoneChangeSubjectSnapshot, type AmountOp, type EnterWithAction } from "../model/replacement";

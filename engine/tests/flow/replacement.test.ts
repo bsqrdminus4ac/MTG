@@ -6,14 +6,14 @@ import { applyReplacementDecision, beginReplacement, handleOptionalReplacementDe
 import { beginResolution } from "../../src/flow/resolution";
 import { performStateBasedActions } from "../../src/flow/stateBasedActions";
 import { advanceStep } from "../../src/flow/turn";
-import * as amounts from "../../src/model/amounts";
 import type { CardDefinition } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
 import type { Effect, EffectContext, PrimitiveEffect } from "../../src/model/effects";
+import * as amounts from "../../src/model/evaluation/amounts";
+import type { ProposedEventPredicate } from "../../src/model/evaluation/predicates";
 import type { GameEvent, ProposedEvent } from "../../src/model/events";
 import { cardDefId, nextID, playerId, type ObjectId, type StackId } from "../../src/model/ids";
-import type { ProposedEventPredicate } from "../../src/model/predicates";
 import type { AmountOp, ReplacementModification } from "../../src/model/replacement";
 import type { GameState, Target } from "../../src/model/state";
 import { preparePrimitiveEffect } from "../../src/rules/effects";

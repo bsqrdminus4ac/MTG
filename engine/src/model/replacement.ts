@@ -1,12 +1,12 @@
 import type { FlowResult } from "../core/result";
 import { type OfKind } from "../core/util";
-import type { Amount } from "./amounts";
 import type { ObjectSnapshot } from "./characteristics";
 import { snapshotObject } from "./characteristics";
 import type { ReplacementContinuation } from "./decisions";
 import type { AsEntersEffect, Effect } from "./effects";
+import type { Amount } from "./evaluation/amounts";
+import type { ProposedEventPredicate } from "./evaluation/predicates";
 import type { ProposedEvent } from "./events";
-import type { ProposedEventPredicate } from "./predicates";
 import type { GameState } from "./state";
 import type { Zone } from "./vocabulary";
 import { previewEntering } from "./zones";

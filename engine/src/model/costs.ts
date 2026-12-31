@@ -1,7 +1,7 @@
-import type { Amount } from "./amounts";
+import type { Amount } from "./evaluation/amounts";
+import type { ObjectPredicate } from "./evaluation/predicates";
 import type { ObjectId } from "./ids";
-import type { ManaCost } from "./mana";
-import type { ObjectPredicate } from "./predicates";
+import { manaValue, type ManaCost } from "./mana";
 
 // model/costs.ts
 type CostComponentOf<A> =
@@ -33,3 +33,6 @@ export type TotalCost = Readonly<{
     components: ResolvedCost;
     changes: readonly { source: ObjectId; sourceName: string }[]; // which effects altered it
 }>;
+
+export const totalManaValue = (cost: Cost | null): number =>
+    cost ? cost.reduce((totalCost, currentCost) => (currentCost.kind === "mana" ? totalCost + manaValue(currentCost.cost) : totalCost), 0) : 0;

@@ -1,34 +1,12 @@
-import { assertNever } from "../core/util";
-import type { GameEvent, ZoneChangeCause } from "./events";
-import type { Color } from "./mana";
-import type { CardType, Keyword, Step, Supertype, Zone } from "./vocabulary";
+import type { NumericCharacteristic } from "../characteristics";
+import type { GameEvent, ZoneChangeCause } from "../events";
+import type { Color } from "../mana";
+import type { CardType, Keyword, Step, Supertype, Zone } from "../vocabulary";
+import type { NumberTest } from "./amounts";
 
 type Combinator<T extends { kind: string }> = { kind: "not"; of: Predicate<T> } | { kind: "all"; of: Predicate<T>[] } | { kind: "any"; of: Predicate<T>[] };
 export type Predicate<T extends { kind: string }> = T | Combinator<T>;
 export const isCombinator = <T extends { kind: string }>(p: Predicate<T>): p is Combinator<T> => p.kind === "not" || p.kind === "all" || p.kind === "any";
-
-export type Comparison = ">" | ">=" | "==" | "<" | "<=" | "!=";
-
-export type NumberTest = { op: Comparison; value: number };
-
-export function compareNumbers(a: number, op: Comparison, b: number): boolean {
-    switch (op) {
-        case "<":
-            return a < b;
-        case "<=":
-            return a <= b;
-        case "==":
-            return a === b;
-        case "!=":
-            return a !== b;
-        case ">=":
-            return a >= b;
-        case ">":
-            return a > b;
-        default:
-            return assertNever(op);
-    }
-}
 
 export type ObjectLeaf =
     | Readonly<{ kind: "hasType"; type: CardType }>
@@ -39,7 +17,8 @@ export type ObjectLeaf =
     | Readonly<{ kind: "controlledBy"; who: "you" | "opponent" }>
     | Readonly<{ kind: "inZone"; zone: Zone }>
     | Readonly<{ kind: "isSource" }>
-    | Readonly<{ kind: "isBound"; as: string }>;
+    | Readonly<{ kind: "isBound"; as: string }>
+    | Readonly<{ kind: "numericCharacteristicMatches"; characteristic: NumericCharacteristic; matches: NumberTest }>;
 
 export type ObjectPredicate = Predicate<ObjectLeaf>;
 

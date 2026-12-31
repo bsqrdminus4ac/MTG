@@ -4,7 +4,7 @@ import type { Ability, AbilityRef, GrantOrigin } from "./abilities";
 import type { Characteristics } from "./characteristics";
 import { type ObjectSnapshot } from "./characteristics";
 import { isCharacteristicMod, LAYER_OF, LAYER_ORDER, type CharacteristicModification, type Duration, type Layer, type Modification, type ObjectMatch, type PlayerMatch } from "./continuous";
-import { evalObjectPredicate } from "./evalPredicates";
+import { evalObjectPredicate } from "./evaluation/evalPredicates";
 import type { EffectId, EffectKey, ObjectId, PlayerId, Timestamp } from "./ids";
 import { getAllObjectsInZone, type EvalScope, type GameState } from "./state";
 import type { Keyword } from "./vocabulary";
@@ -81,7 +81,7 @@ export function getMatchingObjects(state: GameState, cache: CacheInfo, scope: Ev
                     chars,
                     abilityKeys: cache.get(objId)![1].map(({ ref }) => refKey(objId, ref)),
                 };
-                return isTrue(evalObjectPredicate(scope, snapshot, filter));
+                return isTrue(evalObjectPredicate(state, scope, snapshot, filter));
             }),
         ),
     );

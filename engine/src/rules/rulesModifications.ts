@@ -5,7 +5,7 @@ import type { ObjectSnapshot } from "../model/characteristics";
 import { getAllAbilities, snapshotObject } from "../model/characteristics";
 import { isRulesModification, type RulesModData, type RulesModification } from "../model/continuous";
 import type { NonManaCost } from "../model/costs";
-import { evalObjectPredicate, evalPlayerPredicate } from "../model/evalPredicates";
+import { evalObjectPredicate, evalPlayerPredicate } from "../model/evaluation/evalPredicates";
 import type { EffectId, ObjectId, PlayerId, RulesModKey } from "../model/ids";
 import { refKey, storedKey } from "../model/layers";
 import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/mana";
@@ -29,7 +29,7 @@ export function cantAttackDueToRestriction(state: GameState, attacker: ObjectId,
             if (targetFilter.kind === "object" && target?.kind === "object") {
                 const targetSnapshot = snapshotObject(state, target.id);
                 if (!targetSnapshot) continue;
-                if (isTrue(evalObjectPredicate({ source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, targetSnapshot, targetFilter.filter))) return true;
+                if (isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, targetSnapshot, targetFilter.filter))) return true;
             } else if (targetFilter.kind === "player" && target?.kind === "player") {
                 if (isTrue(evalPlayerPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, target.id, targetFilter.filter))) return true;
             }
@@ -47,7 +47,8 @@ export function cantBlockDueToRestriction(state: GameState, blocker: ObjectId, a
             if (!restriction.modification.who) return true;
             const attackerSnapshot = snapshotObject(state, attacker);
             if (!attackerSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, attackerSnapshot, restriction.modification.who))) return true;
+            if (isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, attackerSnapshot, restriction.modification.who)))
+                return true;
         }
     }
     return false;
@@ -62,7 +63,8 @@ export function cantBeBlockedByDueToRestriction(state: GameState, attacker: Obje
             if (!restriction.modification.by) return true;
             const blockerSnapshot = snapshotObject(state, blocker);
             if (!blockerSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, blockerSnapshot, restriction.modification.by))) return true;
+            if (isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, blockerSnapshot, restriction.modification.by)))
+                return true;
         }
     }
     return false;
@@ -77,7 +79,8 @@ export function cantBeTargetedByDueToRestriction(state: GameState, target: Objec
             if (!restriction.modification.by) return true;
             const sourceSnapshot = snapshotObject(state, source);
             if (!sourceSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.by))) return true;
+            if (isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.by)))
+                return true;
         }
     }
     return false;
@@ -92,7 +95,8 @@ export function cantCastDueToRestriction(state: GameState, player: PlayerId, car
             if (!restriction.modification.what) return true;
             const cardSnapshot = snapshotObject(state, card);
             if (!cardSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, cardSnapshot, restriction.modification.what))) return true;
+            if (isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, cardSnapshot, restriction.modification.what)))
+                return true;
         }
     }
     return false;
@@ -108,7 +112,8 @@ export function cantActivateAbilityDueToRestriction(state: GameState, player: Pl
             if (!restriction.modification.what) return true;
             const sourceSnapshot = snapshotObject(state, source);
             if (!sourceSnapshot) continue;
-            if (isTrue(evalObjectPredicate({ source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.what))) return true;
+            if (isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.what)))
+                return true;
         }
     }
     return false;
@@ -147,7 +152,7 @@ export function getTotalCostModifications(
             rulesModAffectsPlayer(state, scope.controller, restriction) &&
             (!restriction.modification.what ||
                 (sourceSnapshot &&
-                    isTrue(evalObjectPredicate({ source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.what))))
+                    isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.what))))
         ) {
             if (restriction.modification.increase) increases.push(restriction.modification.increase);
             if (restriction.modification.reduce) reductions.push(restriction.modification.reduce);
@@ -307,7 +312,7 @@ export function rulesModAffectsObject(state: GameState, objId: ObjectId, modific
             if (modification.affects.zones && !modification.affects.zones.includes(zone)) return false;
             const snapshot = enteringSnapshot ?? snapshotObject(state, objId);
             if (!snapshot) return false;
-            return isTrue(evalObjectPredicate({ source: modification.sourceSnapshot.id, controller: modification.controller, bindings: {} }, snapshot, modification.affects.filter));
+            return isTrue(evalObjectPredicate(state, { source: modification.sourceSnapshot.id, controller: modification.controller, bindings: {} }, snapshot, modification.affects.filter));
         }
         case "matchingPlayers":
             return false;

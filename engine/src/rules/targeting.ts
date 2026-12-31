@@ -3,7 +3,7 @@ import { assertNever } from "../core/util";
 import { getCharacteristics, snapshotObject } from "../model/characteristics";
 import { objectChoice, playerChoice, type Choice } from "../model/decisions";
 import type { TargetFilter, TargetSpec } from "../model/effects";
-import { evalObjectPredicate, evalPlayerPredicate, evalStackPredicate } from "../model/evalPredicates";
+import { evalObjectPredicate, evalPlayerPredicate, evalStackPredicate } from "../model/evaluation/evalPredicates";
 import type { EvalScope, GameState, Target } from "../model/state";
 import { cantBeTargetedByDueToRestriction } from "./rulesModifications";
 
@@ -33,7 +33,7 @@ function matchesFilter(state: GameState, scope: EvalScope, target: Target, filte
             if (target.kind !== "object") return goodResult(false);
             const lki = snapshotObject(state, target.id);
             if (!lki) return goodResult(false);
-            return evalObjectPredicate(scope, lki, filter.filter);
+            return evalObjectPredicate(state, scope, lki, filter.filter);
         default:
             return assertNever(filter);
     }
@@ -89,7 +89,7 @@ function collectTargets(state: GameState, scope: EvalScope, filter: TargetFilter
             for (const obj of Object.values(state.objects)) {
                 const lki = snapshotObject(state, obj.id);
                 if (!lki) continue;
-                const matches = evalObjectPredicate(scope, lki, filter.filter);
+                const matches = evalObjectPredicate(state, scope, lki, filter.filter);
                 if (!matches.ok) return matches;
                 if (matches.value) targets.push({ kind: "object", id: obj.id });
             }

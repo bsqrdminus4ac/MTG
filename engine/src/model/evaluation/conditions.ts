@@ -1,10 +1,10 @@
-import { goodResult, isTrue, type Result } from "../core/result";
-import { assertNever } from "../core/util";
-import { evalAmount, type Amount } from "./amounts";
-import { getFlagBinding } from "./bindings";
+import { goodResult, isTrue, type Result } from "../../core/result";
+import { assertNever } from "../../core/util";
+import { getFlagBinding } from "../bindings";
+import type { EvalScope, GameState } from "../state";
+import { compareNumbers, evalAmount, type Amount, type Comparison } from "./amounts";
 import { evalEventPredicate } from "./evalPredicates";
-import { compareNumbers, type Comparison, type EventPredicate, type Predicate } from "./predicates";
-import type { EvalScope, GameState } from "./state";
+import { type EventPredicate, type Predicate } from "./predicates";
 
 export type ConditionLeaf =
     | { kind: "flag"; name: string }

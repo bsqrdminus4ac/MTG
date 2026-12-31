@@ -1,17 +1,17 @@
 import { done, doneFromApply, fail, goodResult, isTrue, ok, type ApplyResult, type FlowResult, type Result } from "../core/result";
 import { assertNever, clearStateProperty, withEntry } from "../core/util";
 import type { AbilityOfKind } from "../model/abilities";
-import { evalAmount } from "../model/amounts";
 import type { Bindings } from "../model/bindings";
 import { getFlagBinding } from "../model/bindings";
 import type { ObjectSnapshot } from "../model/characteristics";
 import { getCharacteristics, snapshotObject } from "../model/characteristics";
 import type { Cost, CostComponent, NonManaCost, ResolvedCostComponent, TotalCost } from "../model/costs";
-import { evalObjectPredicate } from "../model/evalPredicates";
+import { evalAmount } from "../model/evaluation/amounts";
+import { evalObjectPredicate } from "../model/evaluation/evalPredicates";
+import type { ObjectPredicate } from "../model/evaluation/predicates";
 import type { GameEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
 import { combineManaCosts, payMana, type ManaCost } from "../model/mana";
-import type { ObjectPredicate } from "../model/predicates";
 import type { CostPaymentInProgress, EvalScope, GameState } from "../model/state";
 import { tapPermanent } from "../rules/primitives";
 import { getTotalCostModifications } from "../rules/rulesModifications";
@@ -73,7 +73,7 @@ export function getLegalSacrificeChoices(state: GameState, scope: EvalScope, fil
     for (const objId of state.battlefield) {
         const snapshot = snapshotObject(state, objId);
         if (!snapshot) continue;
-        if (isTrue(evalObjectPredicate(scope, snapshot, check))) legalChoices.push(objId);
+        if (isTrue(evalObjectPredicate(state, scope, snapshot, check))) legalChoices.push(objId);
     }
     return legalChoices;
 }
@@ -86,7 +86,7 @@ export function getLegalDiscardChoices(state: GameState, scope: EvalScope, filte
     for (const objId of p.hand) {
         const snapshot = snapshotObject(state, objId);
         if (!snapshot) continue;
-        if (!filter || isTrue(evalObjectPredicate(scope, snapshot, filter))) legalChoices.push(objId);
+        if (!filter || isTrue(evalObjectPredicate(state, scope, snapshot, filter))) legalChoices.push(objId);
     }
     return legalChoices;
 }

@@ -4,13 +4,14 @@ import { isEventTriggeredAbility, type Ability, type AbilityOfKind, type Delayed
 import type { Bindings } from "../model/bindings";
 import type { ObjectSnapshot } from "../model/characteristics";
 import { snapshotObject } from "../model/characteristics";
-import { evalCondition } from "../model/conditions";
 import type { ChoiceValue } from "../model/decisions";
 import { abilityText, type EffectContext, type PrimitiveEffectOperation } from "../model/effects";
-import { evalEventPredicate } from "../model/evalPredicates";
+import { evalNumberTest } from "../model/evaluation/amounts";
+import { evalCondition } from "../model/evaluation/conditions";
+import { evalEventPredicate } from "../model/evaluation/evalPredicates";
+import { isTriggerEvent, type TriggerEvent, type TriggerGameEvent } from "../model/evaluation/predicates";
 import type { GameEvent } from "../model/events";
 import { nextID, type DelayedTriggerId, type EffectKey, type ObjectId, type PlayerId, type TriggerId } from "../model/ids";
-import { compareNumbers, isTriggerEvent, type TriggerEvent, type TriggerGameEvent } from "../model/predicates";
 import type { EvalScope, GameState, PendingTrigger, Target } from "../model/state";
 
 export function describeTrigger(state: GameState, trigger: PendingTrigger): string {
@@ -101,7 +102,7 @@ function shouldTrigger(state: GameState, event: GameEvent, trigger: EventTrigger
     const scope = scopeFor(event);
     const result =
         matches(event) &&
-        (trigger.nth === undefined || compareNumbers((state.turnHistory.events ?? []).filter((e) => e.type === trigger.event && matches(e)).length, trigger.nth.op, trigger.nth.value)) &&
+        (trigger.nth === undefined || isTrue(evalNumberTest(state, scope, (state.turnHistory.events ?? []).filter((e) => e.type === trigger.event && matches(e)).length, trigger.nth))) &&
         (!trigger.interveningIf || isTrue(evalCondition(state, scope, trigger.interveningIf)));
 
     return [result, scope.bindings];

@@ -51,9 +51,11 @@ export interface MoveResult {
 export function moveObject(state: GameState, id: ObjectId, to: Zone, cause: ZoneChangeCause, snapshot?: ObjectSnapshot, entersWith?: EnteringState): MoveResult | null {
     const obj = state.objects[id];
     if (!obj) return null;
-    const before = obj.zone === "battlefield" || obj.zone === "graveyard" ? snapshot || snapshotObject(state, id) : undefined;
+    const before = snapshot || snapshotObject(state, id);
+    if (!before) return null;
     const [objectState, newId] = nextID<ObjectId>(state);
     const [timeState, timestamp] = nextID<Timestamp>(objectState);
+    const from = obj.zone;
     const player = obj.owner; // Eventually, this should be an input param instead of assumed to be owner
     let next = timeState;
     let moved: GameObject = {
@@ -71,7 +73,7 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, cause: Zone
         moved = { ...moved, ...omitUndefined(entersWith) };
     }
 
-    next = updateZone(next, player, obj.zone, (list) => list.filter((x) => x !== id));
+    next = updateZone(next, player, from, (list) => list.filter((x) => x !== id));
     next = updateZone(next, player, to, (list) => [...list, newId]);
 
     const extraUpdates = makeExtraStateUpdates(next, player, cause);
@@ -82,9 +84,10 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, cause: Zone
         ...next,
         objects: withEntry(without(next.objects, id), newId, moved),
         moveResults: (next.moveResults ?? new Map()).set(id, newId),
+        turnHistory: { ...next.turnHistory, lastKnown: withEntry(next.turnHistory.lastKnown ?? {}, id, before) },
     };
 
-    const effectResult = handleContinuousEffectsOnMove(next, id, obj.zone);
+    const effectResult = handleContinuousEffectsOnMove(next, id, from);
     if (!effectResult.ok) return null;
     next = effectResult.state;
 
@@ -93,17 +96,18 @@ export function moveObject(state: GameState, id: ObjectId, to: Zone, cause: Zone
     const events: GameEvent[] = [];
     events.push({
         type: "cardMoved",
-        from: obj.zone,
+        from,
         to,
         oldId: id,
         newId,
         owner: player,
         cause,
-        ...(before !== undefined && { before }),
+        ...((from === "battlefield" || from === "graveyard") && before !== undefined && { before }),
         ...(after !== undefined && { after }),
     });
     events.push(...addExtraMoveEvents(player, obj.zone, to, cause, id, newId, getCardName(next, newId)));
     events.push(...effectResult.events);
+
     return {
         state: next,
         newId,

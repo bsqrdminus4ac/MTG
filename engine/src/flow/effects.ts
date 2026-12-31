@@ -1,14 +1,14 @@
 import { ask, done, fail, isTrue, type Failure, type FlowResult } from "../core/result";
 import { assertNever, withEntry, type OfKind } from "../core/util";
-import { evalAmount } from "../model/amounts";
 import { type Binding, type Bindings } from "../model/bindings";
 import { getCardName, snapshotObject } from "../model/characteristics";
-import { evalCondition } from "../model/conditions";
 import { chooseMany, manaChoice, objectChoice, yesNo, type Continuation, type ReplacementContinuation } from "../model/decisions";
 import { isMoveEffect, isPrimitiveEffect, moveEffectDestinations, type Effect, type EffectContext, type PrimitiveEffectProposal } from "../model/effects";
-import { evalObjectPredicate } from "../model/evalPredicates";
+import { evalAmount } from "../model/evaluation/amounts";
+import { evalCondition } from "../model/evaluation/conditions";
+import { evalObjectPredicate } from "../model/evaluation/evalPredicates";
+import { resolveEffectTargets } from "../model/evaluation/references";
 import type { GameEvent } from "../model/events";
-import { resolveEffectTargets } from "../model/references";
 import { type Frame, type GameState, type Target } from "../model/state";
 import { executeInlineOperation, preparePrimitiveEffect } from "../rules/effects";
 import { openDecision } from "../rules/pending";
@@ -234,7 +234,7 @@ function executeChoiceEffect(state: GameState, ctx: EffectContext, effect: Extra
             .filter((objId) => {
                 if (!filter) return true;
                 const snapshot = snapshotObject(state, objId);
-                return snapshot && isTrue(evalObjectPredicate(ctx, snapshot, filter));
+                return snapshot && isTrue(evalObjectPredicate(state, ctx, snapshot, filter));
             })
             .map((id) => objectChoice(id, getCardName(state, id)));
         return ask(

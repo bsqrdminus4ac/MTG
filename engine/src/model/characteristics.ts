@@ -11,6 +11,8 @@ const NO_ABILITIES: readonly { ref: AbilityRef; ability: Ability }[] = [];
 
 export const isPermanentType = (t: CardType): boolean => t !== "Instant" && t !== "Sorcery";
 
+export type NumericCharacteristic = "manaValue" | "power" | "toughness";
+
 export interface Characteristics {
     readonly name: string;
     readonly cost: Cost | null;
@@ -31,6 +33,7 @@ export interface CardDefinition extends Characteristics {
 
 export interface ObjectSnapshot {
     readonly id: ObjectId; // the id at the time (may no longer exist)
+    readonly definitionId: CardDefId;
     readonly chars: Characteristics; // layered characteristics at that moment (name, colors, power, keywords)
     readonly abilityKeys: readonly EffectKey[]; // Ability IDs in order matching chars.abilities
     readonly controller: PlayerId;
@@ -42,7 +45,6 @@ export interface ObjectSnapshot {
     readonly timestamp: Timestamp;
     readonly tookDeathtouchDamageThisTurn?: boolean;
 }
-
 
 /**
  * The object's current characteristics: its card's printed values with every applicable
@@ -91,14 +93,13 @@ export function hasPermanentType(state: GameState, obj: ObjectId): boolean {
     return chars.types.some(isPermanentType);
 }
 
-
-
 export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot | undefined {
     const obj = state.objects[id];
     const chars = getCharacteristics(state, id);
     if (!obj || !chars) return undefined;
     const snap: ObjectSnapshot = {
         id,
+        definitionId: obj.definitionId,
         chars,
         abilityKeys: getAllAbilities(state, id).map(({ ref }) => refKey(id, ref)),
         controller: obj.controller,
@@ -111,7 +112,12 @@ export function snapshotObject(state: GameState, id: ObjectId): ObjectSnapshot |
     };
     return { ...snap, ...omitUndefined({ tookDeathtouchDamageThisTurn: obj.tookDeathtouchDamageThisTurn }) };
 }
-/** The copiable values of an object (CR 109.3). Derived per-object by getCharacteristics. */
 
+export function snapshotOrLastKnown(state: GameState, id: ObjectId): ObjectSnapshot | undefined {
+    return snapshotObject(state, id) ?? state.turnHistory.lastKnown?.[id];
+}
 
-
+export function getBaseCardDefinition(state: GameState, id: ObjectId): CardDefinition | undefined {
+    const defId = state.objects[id]?.definitionId;
+    return defId ? state.definitions[defId] : undefined;
+}
