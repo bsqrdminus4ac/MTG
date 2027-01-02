@@ -83,6 +83,10 @@ describe("text describers", () => {
 
     test("modifications", () => {
         expect(describeModification({ kind: "modifyPT", power: 1, toughness: 2 })).toBe("get +1/+2");
+        expect(describeModification({ kind: "modifyPT", power: 1 })).toBe("get +1 power");
+        expect(describeModification({ kind: "modifyPT", toughness: -2 })).toBe("get -2 toughness");
+        expect(describeModification({ kind: "definePT", power: 2 })).toBe("has characteristic-defining 2 power");
+        expect(describeModification({ kind: "setPT", toughness: 3 })).toBe("has base 3 toughness");
         expect(
             describeModification({
                 kind: "modifyPT",

@@ -43,11 +43,11 @@ export type CharacteristicModification<A> =
     | Readonly<{ kind: "addKeywords"; keywords: readonly Keyword[] }>
     | Readonly<{ kind: "removeKeywords"; keywords: readonly Keyword[] }>
     // Layer 7a
-
+    | Readonly<{ kind: "definePT"; power?: A; toughness?: A }>
     // Layer 7b
-    | Readonly<{ kind: "setPT"; power: A; toughness: A }>
+    | Readonly<{ kind: "setPT"; power?: A; toughness?: A }>
     // Layer 7c
-    | Readonly<{ kind: "modifyPT"; power: A; toughness: A }>
+    | Readonly<{ kind: "modifyPT"; power?: A; toughness?: A }>
     // Layer 7d
     | Readonly<{ kind: "switchPT" }>;
 
@@ -60,6 +60,7 @@ export const LAYER_OF: Record<CharacteristicModification<number>["kind"], Layer>
     addAbilities: "ability",
     addKeywords: "ability",
     removeKeywords: "ability",
+    definePT: "characteristicDefining",
     setPT: "setPT",
     modifyPT: "modifyPT",
     switchPT: "switchPT",
@@ -95,8 +96,8 @@ export type Modification = CharacteristicModification<Amount> | RulesModificatio
 // A modification that has been resolved to a specific number and can be applied to objects or players.
 export type LockedModification = CharacteristicModification<number> | RulesModification;
 
-export const isCharacteristicMod = (modification: LockedModification): modification is CharacteristicModification<number> => Object.hasOwn(LAYER_OF, modification.kind);
-export const isRulesModification = (modification: LockedModification): modification is RulesModification => !Object.hasOwn(LAYER_OF, modification.kind);
+export const isCharacteristicMod = <A>(modification: CharacteristicModification<A> | RulesModification): modification is CharacteristicModification<A> => Object.hasOwn(LAYER_OF, modification.kind);
+export const isRulesModification = (modification: Modification | LockedModification): modification is RulesModification => !Object.hasOwn(LAYER_OF, modification.kind);
 
 export type Duration = "untilEndOfTurn" | "whileSourceOnBattlefield" | "permanent";
 
@@ -106,7 +107,7 @@ export type PlayerMatch = Readonly<{ kind: "matchingPlayers"; filter: PlayerPred
 /**  A static effect tied to the static ability of an object */
 export interface StaticEffect {
     readonly affects: Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
-    readonly modifications: LockedModification[];
+    readonly modifications: Modification[];
 }
 /** The template an applyContinuousEffect effect carries. It is definition data only and never lives in state or on an object as a rule. Resolution turns it into a live ContinuousEffect in state.continuousEffects */
 export interface AppliedEffect {

@@ -30,6 +30,16 @@ export function applySequentially(state: GameState, steps: readonly ((state: Gam
     return ok(currentState, events, changesMade);
 }
 
+export function tryMap<T, U>(arr: readonly T[], fn: (item: T) => Result<U>): Result<U[]> {
+    const results: U[] = [];
+    for (const item of arr) {
+        const result = fn(item);
+        if (!result.ok) return result;
+        results.push(result.value);
+    }
+    return goodResult(results);
+}
+
 export type FlowResult<T extends object = {}> =
     | (Readonly<{ ok: true; status: "completed"; state: GameState; events: readonly GameEvent[] }> & T)
     | Readonly<{ ok: true; status: "waiting"; state: GameState; events: readonly GameEvent[] }>

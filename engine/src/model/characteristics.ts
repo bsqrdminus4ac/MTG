@@ -46,6 +46,8 @@ export interface ObjectSnapshot {
     readonly tookDeathtouchDamageThisTurn?: boolean;
 }
 
+export type SnapshotReader = (id: ObjectId) => ObjectSnapshot | undefined;
+
 /**
  * The object's current characteristics: its card's printed values with every applicable
  * continuous effect applied in layer order, then timestamp order.

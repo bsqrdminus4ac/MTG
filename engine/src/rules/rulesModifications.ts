@@ -7,7 +7,7 @@ import { isRulesModification, type RulesModData, type RulesModification } from "
 import type { NonManaCost } from "../model/costs";
 import { evalObjectPredicate, evalPlayerPredicate } from "../model/evaluation/evalPredicates";
 import type { EffectId, ObjectId, PlayerId, RulesModKey } from "../model/ids";
-import { refKey, storedKey } from "../model/layers";
+import { memoByState, refKey, storedKey } from "../model/layers";
 import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/mana";
 import type { AttackableTarget, EvalScope, GameState } from "../model/state";
 
@@ -16,7 +16,7 @@ export const rulesModRefKey = (source: ObjectId, ref: AbilityRef, modIndex: numb
 
 export type RulesModInfo = Map<RulesModification["kind"], RulesModData[]>;
 
-const rulesModCache = new WeakMap<GameState["objects"], WeakMap<GameState["continuousEffects"], RulesModInfo>>();
+const rulesModCache = memoByState(computeRulesMods);
 
 export function cantAttackDueToRestriction(state: GameState, attacker: ObjectId, target?: AttackableTarget): boolean {
     const restrictions = getActiveRulesModifications(state).get("cantAttack");
@@ -169,17 +169,7 @@ export function getTotalCostModifications(
 }
 
 export function getActiveRulesModifications(state: GameState): RulesModInfo {
-    let byEffects = rulesModCache.get(state.objects);
-    if (!byEffects) {
-        byEffects = new WeakMap();
-        rulesModCache.set(state.objects, byEffects);
-    }
-    let result = byEffects.get(state.continuousEffects);
-    if (!result) {
-        result = computeRulesMods(state);
-        byEffects.set(state.continuousEffects, result);
-    }
-    return result;
+    return rulesModCache(state);
 }
 
 function computeRulesMods(state: GameState): RulesModInfo {

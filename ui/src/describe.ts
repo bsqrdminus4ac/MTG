@@ -51,7 +51,7 @@ function unreachable(value: never): never {
 
 const signed = (n: number): string => (n >= 0 ? `+${n}` : `${n}`);
 
-function describePTAmounts(power: Amount, toughness: Amount, modify: boolean): string {
+function describePTAmounts(power: Amount | undefined, toughness: Amount | undefined, modify: boolean): string {
   const labels = new Map<string, string>();
   const clauseAmounts: Amount[] = [];
   const labelFor = (amount: Amount): string => {
@@ -67,7 +67,14 @@ function describePTAmounts(power: Amount, toughness: Amount, modify: boolean): s
       if (typeof amount === "number") return modify ? signed(amount) : String(amount);
       return modify ? `+${labelFor(amount)}` : labelFor(amount);
   };
-  const description = `${describePart(power)}/${describePart(toughness)}`;
+  const description =
+      power !== undefined && toughness !== undefined
+          ? `${describePart(power)}/${describePart(toughness)}`
+          : power !== undefined
+            ? `${describePart(power)} power`
+            : toughness !== undefined
+              ? `${describePart(toughness)} toughness`
+              : "—";
   if (labels.size === 0) return description;
   const clauses = clauseAmounts.map((amount) => {
       const label = labelFor(amount);
@@ -129,6 +136,8 @@ export function describeModification(m: Modification): string {
   switch (m.kind) {
       case "modifyPT":
           return `get ${describePTAmounts(m.power, m.toughness, true)}`;
+      case "definePT":
+          return `has characteristic-defining ${describePTAmounts(m.power, m.toughness, false)}`;
       case "setPT":
           return `has base ${describePTAmounts(m.power, m.toughness, false)}`;
       case "setTypes":

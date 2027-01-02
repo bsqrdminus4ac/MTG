@@ -4,6 +4,7 @@ import { getCountBinding } from "../bindings";
 import { snapshotObject, snapshotOrLastKnown, type NumericCharacteristic, type ObjectSnapshot } from "../characteristics";
 import { totalManaValue } from "../costs";
 import type { BindingRef, EffectTarget, PlayerRef } from "../effects";
+import type { ObjectId } from "../ids";
 import { getAllObjectsInZone, type EvalScope, type GameState, type Target } from "../state";
 import type { Zone } from "../vocabulary";
 import { evalEventPredicate, evalObjectPredicate } from "./evalPredicates";
@@ -27,6 +28,7 @@ export interface AmountScope extends EvalScope {
     readonly targets?: readonly (readonly Target[])[];
     readonly legalTargets?: readonly (readonly boolean[])[];
     readonly sourceSnapshot?: ObjectSnapshot;
+    readonly affected?: ObjectId;
 }
 
 export type Comparison = ">" | ">=" | "==" | "<" | "<=" | "!=";
@@ -74,7 +76,7 @@ function evalAmountInt(state: GameState, scope: AmountScope, amount: Amount): Re
             return goodResult(
                 (amount.zones ?? ["battlefield"]).flatMap((zone) =>
                     getAllObjectsInZone(state, zone).flatMap((objId) => {
-                        const snap = snapshotObject(state, objId);
+                        const snap = scope.read?.(objId) ?? snapshotObject(state, objId);
                         return snap && isTrue(evalObjectPredicate(state, scope, snap, amount.filter)) ? objId : [];
                     }),
                 ).length,
@@ -158,7 +160,8 @@ function evalAmountInt(state: GameState, scope: AmountScope, amount: Amount): Re
 
 function resolveAmountRef(state: GameState, scope: AmountScope, ref: AmountRef): Result<ObjectSnapshot> {
     if (ref.kind === "affected") {
-        return badResult("Affected characteristic amounts not yet implemented");
+        const snap = scope.affected === undefined ? undefined : scope.read?.(scope.affected);
+        return snap ? goodResult(snap) : badResult("No affected object");
     } else if (ref.kind === "object") {
         return goodResult(ref.snapshot);
     } else {
@@ -168,13 +171,13 @@ function resolveAmountRef(state: GameState, scope: AmountScope, ref: AmountRef):
         const obj = of.value[0];
         if (!obj) return badResult("Invalid object to evaluate amount for");
         if (obj.kind === "object") {
-            const snap = snapshotOrLastKnown(state, obj.id) ?? (ref.kind === "self" ? scope.sourceSnapshot : undefined);
+            const snap = scope.read?.(obj.id) ?? snapshotOrLastKnown(state, obj.id) ?? (ref.kind === "self" ? scope.sourceSnapshot : undefined);
             if (!snap) return badResult("Invalid object to evalute amount for");
             return goodResult(snap);
         } else if (obj.kind === "stackEntry") {
             const entry = state.stack.find((s) => s.id === obj.id);
             if (!entry) return badResult("Invalid object to evaluate amount for");
-            const snap = snapshotOrLastKnown(state, entry.source);
+            const snap = scope.read?.(entry.source) ?? snapshotOrLastKnown(state, entry.source);
             if (!snap) return badResult("Invalid object to evalute amount for");
             return goodResult(snap);
         } else return badResult("Invalid object to evaluate amount for");

@@ -1,15 +1,16 @@
-import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, type Result } from "../core/result";
+import { applySequentially, badResult, fail, goodResult, ok, tryMap, type ApplyResult, type Result } from "../core/result";
 import { assertNever, omitUndefined, withEntry } from "../core/util";
 import { getChoiceBinding, getObjectIdsFromBinding, type Bindings } from "../model/bindings";
 import { getCardName, hasPermanentType, snapshotObject } from "../model/characteristics";
-import type { LockedModification, ResolvedAppliedEffect } from "../model/continuous";
+import { isCharacteristicMod, type LockedModification, type Modification, type ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext, EffectTarget, PrimitiveEffect, PrimitiveEffectOperation, PrimitiveEffectProposal } from "../model/effects";
 import { evalAmount } from "../model/evaluation/amounts";
 import { resolveEffectTargets } from "../model/evaluation/references";
 import type { ProposedEvent } from "../model/events";
+import { lockModification } from "../model/layers";
 import type { ManaType } from "../model/mana";
 import { type GameState, type Target } from "../model/state";
-import { addContinuousEffect, lockModifications } from "./continuousEffects";
+import { addContinuousEffect } from "./continuousEffects";
 import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";
 import { createDelayedTrigger, createReflexiveTrigger } from "./triggers";
 import { changeZone } from "./zoneChange";
@@ -194,7 +195,9 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
         case "applyContinuousEffect": {
             const { template } = effect;
             const { affects } = template;
-            const mods = lockModifications(state, ctx, template);
+            const mods = tryMap<Modification, LockedModification>(template.modifications, (modification) =>
+                isCharacteristicMod(modification) ? lockModification(state, ctx, modification) : goodResult(modification),
+            );
             if (!mods.ok) return mods;
 
             const propose = (resolved: ResolvedAppliedEffect["affects"], modifications: LockedModification[]): PrimitiveEffectProposal[] => [

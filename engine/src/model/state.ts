@@ -1,7 +1,7 @@
 import type { OfKind } from "../core/util";
 import type { AbilityOfKind, DelayedTrigger } from "./abilities";
 import type { Bindings } from "./bindings";
-import type { CardDefinition, ObjectSnapshot } from "./characteristics";
+import type { CardDefinition, ObjectSnapshot, SnapshotReader } from "./characteristics";
 import type { ContinuousEffect, ReplacementData } from "./continuous";
 import type { CostComponent, TotalCost } from "./costs";
 import type { Decision, ReplacementContinuation } from "./decisions";
@@ -47,6 +47,7 @@ export interface EvalScope {
     bindings: Bindings;
     controller: PlayerId;
     source: ObjectId;
+    read?: SnapshotReader;
 }
 
 export type Target = Readonly<{ kind: "object"; id: ObjectId }> | Readonly<{ kind: "player"; id: PlayerId }> | Readonly<{ kind: "stackEntry"; id: StackId }>;

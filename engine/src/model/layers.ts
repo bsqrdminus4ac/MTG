@@ -1,13 +1,14 @@
-import { isTrue } from "../core/result";
-import { addToMapArray, assertNever } from "../core/util";
+import { goodResult, isTrue, type Result } from "../core/result";
+import { addToMapArray, assertNever, omitUndefined } from "../core/util";
 import type { Ability, AbilityRef, GrantOrigin } from "./abilities";
 import type { Characteristics } from "./characteristics";
 import { type ObjectSnapshot } from "./characteristics";
 import { isCharacteristicMod, LAYER_OF, LAYER_ORDER, type CharacteristicModification, type Duration, type Layer, type Modification, type ObjectMatch, type PlayerMatch } from "./continuous";
+import { evalAmount, type Amount, type AmountScope } from "./evaluation/amounts";
 import { evalObjectPredicate } from "./evaluation/evalPredicates";
 import type { EffectId, EffectKey, ObjectId, PlayerId, Timestamp } from "./ids";
 import { getAllObjectsInZone, type EvalScope, type GameState } from "./state";
-import type { Keyword } from "./vocabulary";
+import type { Keyword, Zone } from "./vocabulary";
 
 export const storedKey = (id: EffectId) => `s:${id}` as EffectKey;
 const staticKey = (source: ObjectId, printedIndex: number) => `d:${source}:${printedIndex}` as EffectKey;
@@ -23,7 +24,7 @@ export type ModificationInfo = {
     sourceName: string;
     controller: PlayerId;
     timestamp: Timestamp;
-    modification: CharacteristicModification<number>;
+    modification: CharacteristicModification<Amount>;
     affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
     grantOrigin: GrantOrigin;
     grantOffset: number;
@@ -36,35 +37,43 @@ type CacheData = [Characteristics, { ref: AbilityRef; ability: Ability }[]];
 type CacheInfo = Map<ObjectId, CacheData>;
 type AppliedEffectDetails = Map<ObjectId, ModificationInfo[]>;
 
-const cache = new WeakMap<GameState["objects"], WeakMap<GameState["continuousEffects"], CacheInfo>>();
-const appliedEffectsCache = new WeakMap<GameState["objects"], WeakMap<GameState["continuousEffects"], AppliedEffectDetails>>();
+export function memoByState<T>(compute: (state: GameState) => T): (state: GameState) => T {
+    type Node = WeakMap<object, unknown>;
+    const root: Node = new WeakMap();
+    return (state) => {
+        let node = root;
+        for (const key of [state.objects, state.continuousEffects, state.players]) {
+            let next = node.get(key) as Node | undefined;
+            if (!next) node.set(key, (next = new WeakMap()));
+            node = next;
+        }
+        let result = node.get(state.turnHistory) as T | undefined;
+        if (result === undefined) node.set(state.turnHistory, (result = compute(state)));
+        return result;
+    };
+}
+
+const charsAndAbilitiesCache = memoByState((state) => computeCharacteristics(state)[0]);
+const appliedEffectsCache = memoByState((state) => computeCharacteristics(state, true)[1]);
 
 export function getCachedCharacteristics(state: GameState): CacheInfo {
-    let byEffects = cache.get(state.objects);
-    if (!byEffects) {
-        byEffects = new WeakMap();
-        cache.set(state.objects, byEffects);
-    }
-    let result = byEffects.get(state.continuousEffects);
-    if (!result) {
-        [result] = computeCharacteristics(state);
-        byEffects.set(state.continuousEffects, result);
-    }
-    return result;
+    return charsAndAbilitiesCache(state);
 }
 
 export function getCurrentlyAppliedEffects(state: GameState): AppliedEffectDetails {
-    let byEffects = appliedEffectsCache.get(state.objects);
-    if (!byEffects) {
-        byEffects = new WeakMap();
-        appliedEffectsCache.set(state.objects, byEffects);
-    }
-    let result = byEffects.get(state.continuousEffects);
-    if (!result) {
-        [, result] = computeCharacteristics(state, true);
-        byEffects.set(state.continuousEffects, result);
-    }
-    return result;
+    return appliedEffectsCache(state);
+}
+
+export function snapshotFromCache(state: GameState, cache: CacheInfo, objId: ObjectId): ObjectSnapshot | undefined {
+    const chars = cache.get(objId)?.[0];
+    const obj = state.objects[objId];
+    if (!obj || !chars) return undefined;
+    const snapshot: ObjectSnapshot = {
+        ...obj,
+        chars,
+        abilityKeys: cache.get(objId)![1].map(({ ref }) => refKey(objId, ref)),
+    };
+    return snapshot;
 }
 
 export function getMatchingObjects(state: GameState, cache: CacheInfo, scope: EvalScope, match: ObjectMatch): ReadonlySet<ObjectId> {
@@ -73,18 +82,24 @@ export function getMatchingObjects(state: GameState, cache: CacheInfo, scope: Ev
     return new Set(
         zonesToCheck.flatMap((zone) =>
             getAllObjectsInZone(state, zone).filter((objId) => {
-                const chars = cache.get(objId)?.[0];
-                const obj = state.objects[objId];
-                if (!obj || !chars) return false;
-                const snapshot: ObjectSnapshot = {
-                    ...obj,
-                    chars,
-                    abilityKeys: cache.get(objId)![1].map(({ ref }) => refKey(objId, ref)),
-                };
+                const snapshot = snapshotFromCache(state, cache, objId);
+                if (!snapshot) return false;
                 return isTrue(evalObjectPredicate(state, scope, snapshot, filter));
             }),
         ),
     );
+}
+
+export function lockModification(state: GameState, scope: AmountScope, mod: CharacteristicModification<Amount>): Result<CharacteristicModification<number>> {
+    if (mod.kind === "setPT" || mod.kind === "modifyPT" || mod.kind === "definePT") {
+        const power = mod.power !== undefined ? evalAmount(state, scope, mod.power) : undefined;
+        if (power && !power.ok) return power;
+        const toughness = mod.toughness !== undefined ? evalAmount(state, scope, mod.toughness) : undefined;
+        if (toughness && !toughness.ok) return toughness;
+        return goodResult({ kind: mod.kind, ...omitUndefined({ power: power?.value, toughness: toughness?.value }) });
+    } else {
+        return goodResult(mod);
+    }
 }
 
 function computeCharacteristics(state: GameState, includeEffectDetails?: boolean): [CacheInfo, AppliedEffectDetails] {
@@ -111,10 +126,13 @@ function computeCharacteristics(state: GameState, includeEffectDetails?: boolean
                 affectedObjects = getAffectedObjects(state, chars, effect);
                 startedEffects.set(effect.key, { ...effect, affected: affectedObjects });
             }
-            for (const objId of affectedObjects) {
+            const scope: AmountScope = { source: effect.source, controller: effect.controller, bindings: {}, read: (objId) => snapshotFromCache(state, chars, objId) };
+            const resolved = [...affectedObjects].map((id) => [id, lockModification(state, { ...scope, affected: id }, effect.modification)] as const);
+            for (const [objId, modification] of resolved) {
+                if (!modification.ok) continue; // Means a bad card definition
                 const oldChars = chars.get(objId);
                 if (!oldChars) continue;
-                let newChars = applyModification(oldChars, effect);
+                let newChars = applyModification(oldChars, modification.value, effect);
                 chars.set(objId, newChars);
                 if (includeEffectDetails) {
                     addToMapArray(details, objId, effect);
@@ -152,31 +170,34 @@ function getEffectsForLayer(state: GameState, cache: CacheInfo, layer: Layer): M
     });
 
     const objEffects: ModificationInfo[] = [];
-    for (const objId of state.battlefield) {
-        const [chars, abilities] = cache.get(objId) ?? [undefined, []];
-        if (!chars) continue;
-        for (const abilityInfo of abilities) {
-            if (abilityInfo.ability.kind !== "static") continue;
-            if (!(abilityInfo.ability.activeZones === "all" || abilityInfo.ability.activeZones.includes("battlefield"))) continue;
-            const offsets = grantOffsets(abilityInfo.ability.effect.modifications);
-            for (const [i, modification] of abilityInfo.ability.effect.modifications.entries()) {
-                if (!isCharacteristicMod(modification)) continue;
-                const obj = state.objects[objId];
-                if (!obj) continue;
-                if (LAYER_OF[modification.kind] === layer) {
-                    const key = refKey(objId, abilityInfo.ref);
-                    objEffects.push({
-                        key,
-                        layer,
-                        source: objId,
-                        sourceName: chars.name,
-                        controller: obj.controller,
-                        timestamp: obj.timestamp,
-                        affects: abilityInfo.ability.effect.affects,
-                        modification,
-                        grantOrigin: { kind: "static", source: objId, ability: abilityInfo.ref },
-                        grantOffset: offsets[i]!,
-                    });
+    const zonesToCheck: Zone[] = layer === "characteristicDefining" ? ["library", "hand", "battlefield", "graveyard", "stack", "exile"] : ["battlefield"];
+    for (const zone of zonesToCheck) {
+        for (const objId of getAllObjectsInZone(state, zone)) {
+            const [chars, abilities] = cache.get(objId) ?? [undefined, []];
+            if (!chars) continue;
+            for (const abilityInfo of abilities) {
+                if (abilityInfo.ability.kind !== "static") continue;
+                if (!(abilityInfo.ability.activeZones === "all" || abilityInfo.ability.activeZones.includes(zone))) continue;
+                const offsets = grantOffsets(abilityInfo.ability.effect.modifications);
+                for (const [i, modification] of abilityInfo.ability.effect.modifications.entries()) {
+                    if (!isCharacteristicMod(modification)) continue;
+                    const obj = state.objects[objId];
+                    if (!obj) continue;
+                    if (LAYER_OF[modification.kind] === layer) {
+                        const key = refKey(objId, abilityInfo.ref);
+                        objEffects.push({
+                            key,
+                            layer,
+                            source: objId,
+                            sourceName: chars.name,
+                            controller: obj.controller,
+                            timestamp: obj.timestamp,
+                            affects: abilityInfo.ability.effect.affects,
+                            modification,
+                            grantOrigin: { kind: "static", source: objId, ability: abilityInfo.ref },
+                            grantOffset: offsets[i]!,
+                        });
+                    }
                 }
             }
         }
@@ -214,6 +235,7 @@ function getAffectedObjects(state: GameState, cache: CacheInfo, effect: Modifica
                     controller: effect.controller,
                     source: effect.source,
                     bindings: {},
+                    read: (objId) => snapshotFromCache(state, cache, objId),
                 },
                 effect.affects,
             );
@@ -241,19 +263,19 @@ function applyPlusMinusCounters(state: GameState, cache: CacheInfo): void {
     }
 }
 
-function applyModification(cache: CacheData, modification: ModificationInfo): CacheData {
+function applyModification(cache: CacheData, m: CharacteristicModification<number>, modInfo: ModificationInfo): CacheData {
     const [c, a] = cache;
-    const m = modification.modification;
     switch (m.kind) {
         case "modifyPT":
-            return [c.power === null || c.toughness === null ? c : { ...c, power: c.power + m.power, toughness: c.toughness + m.toughness }, a];
+            return [c.power === null || c.toughness === null ? c : { ...c, power: c.power + (m.power ?? 0), toughness: c.toughness + (m.toughness ?? 0) }, a];
+        case "definePT":
         case "setPT":
-            return [{ ...c, power: m.power, toughness: m.toughness }, a];
+            return [{ ...c, power: m.power ?? c.power, toughness: m.toughness ?? c.toughness }, a];
         case "addKeywords": {
-            return m.keywords.reduce((currentCache, keyword, j) => grantAbility(currentCache, modification, { kind: "keyword", keyword }, j), cache);
+            return m.keywords.reduce((currentCache, keyword, j) => grantAbility(currentCache, modInfo, { kind: "keyword", keyword }, j), cache);
         }
         case "addAbilities": {
-            return m.abilities.reduce((currentCache, a, j) => grantAbility(currentCache, modification, a, j), cache);
+            return m.abilities.reduce((currentCache, a, j) => grantAbility(currentCache, modInfo, a, j), cache);
         }
         case "addTypes":
             return [{ ...c, types: [...new Set([...c.types, ...m.types])] }, a];

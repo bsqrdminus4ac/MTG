@@ -109,7 +109,7 @@ function evalStackLeaf(state: GameState, scope: EvalScope, entry: StackEntry, pr
             return goodResult((predicate.who === "you") === (entry.controller === scope.controller));
         case "spellMatches": {
             if (entry.kind !== "spell") return goodResult(false);
-            const spellSnap = snapshotObject(state, entry.source);
+            const spellSnap = scope.read?.(entry.source) ?? snapshotObject(state, entry.source);
             if (!spellSnap) return goodResult(false);
             return evalObjectPredicate(state, scope, spellSnap, predicate.of);
         }
@@ -122,7 +122,7 @@ function evalEventLeaf(state: GameState, scope: EvalScope, event: GameEvent, pre
     switch (predicate.kind) {
         case "cardMoved": {
             if (event.type !== "cardMoved") return goodResult(false);
-            const movedObject = moverSnapshot(state, event, predicate);
+            const movedObject = moverSnapshot(state, scope, event, predicate);
             return goodResult(
                 (!predicate.from || event.from === predicate.from) &&
                     (!predicate.to || event.to === predicate.to) &&
@@ -184,10 +184,10 @@ function evalEventLeaf(state: GameState, scope: EvalScope, event: GameEvent, pre
     }
 }
 
-function moverSnapshot(state: GameState, event: EventOfType<"cardMoved">, leaf: EventLeaves["cardMoved"]): ObjectSnapshot | undefined {
+function moverSnapshot(state: GameState, scope: EvalScope, event: EventOfType<"cardMoved">, leaf: EventLeaves["cardMoved"]): ObjectSnapshot | undefined {
     const arriving = leaf.to === "battlefield";
     const snap = arriving ? event.after : (event.before ?? event.after);
-    return snap ?? snapshotObject(state, event.newId); // may be undefined if the object is gone
+    return snap ?? scope.read?.(event.newId) ?? snapshotObject(state, event.newId); // may be undefined if the object is gone
 }
 
 function evalProposedEventLeaf(state: GameState, scope: EvalScope, event: ProposedEvent, predicate: ProposedEventLeaf): Result<boolean> {

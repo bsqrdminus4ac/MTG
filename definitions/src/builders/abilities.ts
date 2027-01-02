@@ -5,6 +5,7 @@ import {
     YOU,
     type Ability,
     type AbilityOfKind,
+    type Amount,
     type AsEntersEffect,
     type BindingRef,
     type Condition,
@@ -54,7 +55,7 @@ export const triggered = (a: { trigger: EventTrigger; effects: Effect[]; targets
     text: a.text,
 });
 
-export const staticAbility = (a: { effect: StaticEffect; activeZones?: Zone[]; text: string }): Ability => ({
+export const staticAbility = (a: { effect: StaticEffect; activeZones?: Zone[] | "all"; text: string }): Ability => ({
     kind: "static",
     effect: a.effect,
     activeZones: a.activeZones ?? ["battlefield"],
@@ -131,13 +132,13 @@ export const eachPlayerDiscards = (amount: number): Ability => ({
     text: "Each player discards a card.",
 });
 
-export const anthem = (filter: ObjectPredicate, power: number, toughness: number, text: string) =>
+export const anthem = (filter: ObjectPredicate, power: Amount, toughness: Amount, text: string) =>
     staticAbility({ effect: { affects: { kind: "matchingObjects", filter }, modifications: [{ kind: "modifyPT", power, toughness }] }, text });
 
 export const grantKeyword = (filter: ObjectPredicate, keywords: Keyword[], text: string) =>
     staticAbility({ effect: { affects: { kind: "matchingObjects", filter }, modifications: [{ kind: "addKeywords", keywords }] }, text });
 
-export const thisGets = (power: number, toughness: number, text: string) => staticAbility({ effect: { affects: { kind: "self" }, modifications: [{ kind: "modifyPT", power, toughness }] }, text });
+export const thisGets = (power: Amount, toughness: Amount, text: string) => staticAbility({ effect: { affects: { kind: "self" }, modifications: [{ kind: "modifyPT", power, toughness }] }, text });
 
 export const allCreatures = (): ObjectPredicate => ({
     kind: "all",
