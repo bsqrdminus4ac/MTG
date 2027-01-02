@@ -1,14 +1,31 @@
-import { ok, type ApplyResult } from "../core/result";
+import { goodResult, ok, type ApplyResult, type Result } from "../core/result";
 import { partition } from "../core/util";
-import { isCharacteristicMod, type ContinuousEffect, type Duration, type Modification, type PlayerMatch, type ResolvedAppliedEffect } from "../model/continuous";
+import { isCharacteristicMod, type AppliedEffect, type ContinuousEffect, type Duration, type LockedModification, type PlayerMatch, type ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext } from "../model/effects";
+import { evalAmount } from "../model/evaluation/amounts";
 import type { GameEvent } from "../model/events";
 import { nextID, type EffectId, type ObjectId, type Timestamp } from "../model/ids";
 import { getCachedCharacteristics, getMatchingObjects } from "../model/layers";
 import type { GameState } from "../model/state";
 
-function affectsLockedSet(modification: Modification): boolean {
+function affectsLockedSet(modification: LockedModification): boolean {
     return isCharacteristicMod(modification);
+}
+
+export function lockModifications(state: GameState, ctx: EffectContext, effect: AppliedEffect): Result<LockedModification[]> {
+    const mods: LockedModification[] = [];
+    for (const mod of effect.modifications) {
+        if (mod.kind === "setPT" || mod.kind === "modifyPT") {
+            const power = evalAmount(state, ctx, mod.power);
+            if (!power.ok) return power;
+            const toughness = evalAmount(state, ctx, mod.toughness);
+            if (!toughness.ok) return toughness;
+            mods.push({ ...mod, power: power.value, toughness: toughness.value });
+        } else {
+            mods.push(mod);
+        }
+    }
+    return goodResult(mods);
 }
 
 export function addContinuousEffect(state: GameState, ctx: EffectContext, effect: ResolvedAppliedEffect): ApplyResult {

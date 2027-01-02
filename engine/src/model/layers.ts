@@ -23,7 +23,7 @@ export type ModificationInfo = {
     sourceName: string;
     controller: PlayerId;
     timestamp: Timestamp;
-    modification: CharacteristicModification;
+    modification: CharacteristicModification<number>;
     affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
     grantOrigin: GrantOrigin;
     grantOffset: number;

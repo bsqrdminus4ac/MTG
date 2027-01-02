@@ -241,7 +241,7 @@ export function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, 
     let counters: Record<string, number> = { ...event.enteringWith?.counters };
     const ctx: EvalScope = { ...scope, bindings: event.bindings ?? scope.bindings };
     for (const [counterType, amount] of Object.entries(changes.counters ?? {})) {
-        const resolvedAmount = evalAmount(state, ctx, amount);
+        const resolvedAmount = evalAmount(state, ctx, amount, true);
         if (!resolvedAmount.ok) return resolvedAmount;
         const newAmount = (counters[counterType] ?? 0) + resolvedAmount.value;
         if (newAmount <= 0) delete counters[counterType];

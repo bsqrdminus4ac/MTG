@@ -16,9 +16,9 @@ import {
     type Keyword,
     type ManaCost,
     type ManaType,
-    type Modification,
     type ObjectPredicate,
     type PlayerMatch,
+    type RulesModification,
     type StaticEffect,
     type Step,
     type TargetSpec,
@@ -162,14 +162,14 @@ export const whenThisDies = (): EventTrigger => ({ event: "cardMoved", when: { k
 export const affectsAllPlayers: PlayerMatch = { kind: "matchingPlayers", filter: { kind: "anyPlayer" } };
 export const affectsYou: PlayerMatch = { kind: "matchingPlayers", filter: { kind: "you" } };
 
-export const costsMore = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean): Modification => ({
+export const costsMore = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean): RulesModification => ({
     kind: "modifyCost",
     costOf,
     increase: parseCost(amount),
     ...omitUndefined({ what, includeManaAbilities }),
 });
 
-export const costsLess = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean): Modification => ({
+export const costsLess = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean): RulesModification => ({
     kind: "modifyCost",
     costOf,
     reduce: parseCost(amount),

@@ -2,6 +2,7 @@ import type { Ability } from "./abilities";
 import type { ObjectSnapshot } from "./characteristics";
 import type { NonManaCost } from "./costs";
 import type { EffectTarget } from "./effects";
+import type { Amount } from "./evaluation/amounts";
 import type { ObjectPredicate, PlayerPredicate } from "./evaluation/predicates";
 import type { EffectId, ObjectId, PlayerId, RulesModKey, Timestamp } from "./ids";
 import type { Color, ManaCost } from "./mana";
@@ -23,7 +24,7 @@ export type Layer =
 /** Application order. Within a layer, effects apply in timestamp order. */
 export const LAYER_ORDER: readonly Layer[] = ["copy", "control", "text", "type", "color", "ability", "characteristicDefining", "setPT", "modifyPT", "switchPT"];
 
-export type CharacteristicModification =
+export type CharacteristicModification<A> =
     // Layer 1
 
     // Layer 2
@@ -44,13 +45,13 @@ export type CharacteristicModification =
     // Layer 7a
 
     // Layer 7b
-    | Readonly<{ kind: "setPT"; power: number; toughness: number }>
+    | Readonly<{ kind: "setPT"; power: A; toughness: A }>
     // Layer 7c
-    | Readonly<{ kind: "modifyPT"; power: number; toughness: number }>
+    | Readonly<{ kind: "modifyPT"; power: A; toughness: A }>
     // Layer 7d
     | Readonly<{ kind: "switchPT" }>;
 
-export const LAYER_OF: Record<CharacteristicModification["kind"], Layer> = {
+export const LAYER_OF: Record<CharacteristicModification<number>["kind"], Layer> = {
     setTypes: "type",
     addTypes: "type",
     addSubtypes: "type",
@@ -88,10 +89,14 @@ export type PlayerRulesModification =
 
 export type RulesModification = ObjectRulesModification | PlayerRulesModification | ReplacementModification;
 
-export type Modification = CharacteristicModification | RulesModification;
+// A modification template that can be appliued to objects or players. When applied, it is resolved into a LockedModification with all Amounts evaluated to numbers.
+export type Modification = CharacteristicModification<Amount> | RulesModification;
 
-export const isCharacteristicMod = (modification: Modification): modification is CharacteristicModification => Object.hasOwn(LAYER_OF, modification.kind);
-export const isRulesModification = (modification: Modification): modification is RulesModification => !Object.hasOwn(LAYER_OF, modification.kind);
+// A modification that has been resolved to a specific number and can be applied to objects or players.
+export type LockedModification = CharacteristicModification<number> | RulesModification;
+
+export const isCharacteristicMod = (modification: LockedModification): modification is CharacteristicModification<number> => Object.hasOwn(LAYER_OF, modification.kind);
+export const isRulesModification = (modification: LockedModification): modification is RulesModification => !Object.hasOwn(LAYER_OF, modification.kind);
 
 export type Duration = "untilEndOfTurn" | "whileSourceOnBattlefield" | "permanent";
 
@@ -101,7 +106,7 @@ export type PlayerMatch = Readonly<{ kind: "matchingPlayers"; filter: PlayerPred
 /**  A static effect tied to the static ability of an object */
 export interface StaticEffect {
     readonly affects: Readonly<{ kind: "self" }> | ObjectMatch | PlayerMatch;
-    readonly modifications: Modification[];
+    readonly modifications: LockedModification[];
 }
 /** The template an applyContinuousEffect effect carries. It is definition data only and never lives in state or on an object as a rule. Resolution turns it into a live ContinuousEffect in state.continuousEffects */
 export interface AppliedEffect {
@@ -110,7 +115,10 @@ export interface AppliedEffect {
     readonly duration: Duration;
 }
 
-export type ResolvedAppliedEffect = Omit<AppliedEffect, "affects"> & { affects: { kind: "objects"; ids: ObjectId[] } | ObjectMatch | PlayerMatch };
+export type ResolvedAppliedEffect = Omit<AppliedEffect, "affects" | "modifications"> & {
+    affects: { kind: "objects"; ids: ObjectId[] } | ObjectMatch | PlayerMatch;
+    modifications: LockedModification[];
+};
 
 /** A live effect in the game, tied to its source and a timestamp. */
 export interface ContinuousEffect {
@@ -118,7 +126,7 @@ export interface ContinuousEffect {
     readonly controller: PlayerId;
     readonly timestamp: Timestamp;
     readonly affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | ObjectMatch | PlayerMatch;
-    readonly modifications: Modification[];
+    readonly modifications: LockedModification[];
     readonly duration: Duration;
     readonly sourceSnapshot: ObjectSnapshot;
 }

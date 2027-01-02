@@ -1,4 +1,4 @@
-import { nextID, snapshotObject, type ContinuousEffect, type Duration, type EffectId, type GameState, type Modification, type ObjectId, type ObjectMatch, type PlayerId, type Timestamp } from "../src";
+import { nextID, snapshotObject, type ContinuousEffect, type Duration, type EffectId, type GameState, type LockedModification, type ObjectId, type ObjectMatch, type PlayerId, type Timestamp } from "../src";
 import { withEntry } from "../src/core/util";
 import type { CardDefinition } from "../src/model/characteristics";
 import type { GameEvent, ZoneChangeCause } from "../src/model/events";
@@ -38,7 +38,7 @@ export function drawCard(state: GameState, player: PlayerId): { state: GameState
 
 export function makeContinuousEffect(
     state: GameState,
-    overrides: { source: ObjectId; controller: PlayerId; affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | ObjectMatch; modification: Modification; duration: Duration; sourceName: string },
+    overrides: { source: ObjectId; controller: PlayerId; affects: Readonly<{ kind: "objects"; ids: ObjectId[] }> | ObjectMatch; modification: LockedModification; duration: Duration; sourceName: string },
 ): [nextState: GameState, effect: ContinuousEffect] {
     const [timeState, timestamp] = nextID<Timestamp>(state);
     const [effectState, effectId] = nextID<EffectId>(timeState);

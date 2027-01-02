@@ -82,6 +82,29 @@ describe("text describers", () => {
     });
 
     test("modifications", () => {
+        expect(describeModification({ kind: "modifyPT", power: 1, toughness: 2 })).toBe("get +1/+2");
+        expect(
+            describeModification({
+                kind: "modifyPT",
+                power: { kind: "count", filter: { kind: "all", of: [
+                    { kind: "inZone", zone: "battlefield" },
+                    { kind: "hasType", type: "Creature" },
+                    { kind: "controlledBy", who: "you" },
+                ] } },
+                toughness: { kind: "count", filter: { kind: "all", of: [
+                    { kind: "inZone", zone: "battlefield" },
+                    { kind: "hasType", type: "Creature" },
+                    { kind: "controlledBy", who: "you" },
+                ] } },
+            }),
+        ).toBe("get +X/+X, where X is the number of creatures you control");
+        expect(
+            describeModification({
+                kind: "setPT",
+                power: 2,
+                toughness: { kind: "bound", name: "chosen" },
+            }),
+        ).toBe("has base 2/X, where X is the value bound as chosen");
         expect(describeModification({ kind: "setTypes", types: ["Artifact", "Creature"] })).toBe("becomes Artifact and Creature");
         expect(describeModification({ kind: "addTypes", types: ["Artifact"] })).toBe("also becomes Artifact");
         expect(describeModification({ kind: "addSubtypes", types: ["Elf", "Druid"] })).toBe("gains subtypes Elf and Druid");

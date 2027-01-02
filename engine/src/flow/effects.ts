@@ -184,9 +184,9 @@ function executeChoiceEffect(state: GameState, ctx: EffectContext, effect: Extra
     if (!chooserResult.ok) return fail(chooserResult.error);
     if (chooserResult.value.length !== 1 || chooserResult.value[0]?.kind !== "player") return fail("Chooser of effects must be a single player");
     const chooser = chooserResult.value[0].id;
-    const minAmount = evalAmount(state, ctx, effect.min);
+    const minAmount = evalAmount(state, ctx, effect.min, true);
     if (!minAmount.ok) return minAmount;
-    const maxAmount = evalAmount(state, ctx, effect.max);
+    const maxAmount = evalAmount(state, ctx, effect.max, true);
     if (!maxAmount.ok) return maxAmount;
     if (effect.from.kind === "hand") {
         // Only option for now

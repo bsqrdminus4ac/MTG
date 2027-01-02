@@ -2,14 +2,14 @@ import { applySequentially, badResult, fail, goodResult, ok, type ApplyResult, t
 import { assertNever, omitUndefined, withEntry } from "../core/util";
 import { getChoiceBinding, getObjectIdsFromBinding, type Bindings } from "../model/bindings";
 import { getCardName, hasPermanentType, snapshotObject } from "../model/characteristics";
-import type { ResolvedAppliedEffect } from "../model/continuous";
+import type { LockedModification, ResolvedAppliedEffect } from "../model/continuous";
 import type { EffectContext, EffectTarget, PrimitiveEffect, PrimitiveEffectOperation, PrimitiveEffectProposal } from "../model/effects";
 import { evalAmount } from "../model/evaluation/amounts";
 import { resolveEffectTargets } from "../model/evaluation/references";
 import type { ProposedEvent } from "../model/events";
 import type { ManaType } from "../model/mana";
 import { type GameState, type Target } from "../model/state";
-import { addContinuousEffect } from "./continuousEffects";
+import { addContinuousEffect, lockModifications } from "./continuousEffects";
 import { addManaEffect, damageObject, damagePlayer, gainLife, loseLife } from "./primitives";
 import { createDelayedTrigger, createReflexiveTrigger } from "./triggers";
 import { changeZone } from "./zoneChange";
@@ -17,7 +17,7 @@ import { changeZone } from "./zoneChange";
 export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, effect: PrimitiveEffect): Result<PrimitiveEffectProposal[]> {
     switch (effect.kind) {
         case "damage": {
-            const a = evalAmount(state, ctx, effect.amount);
+            const a = evalAmount(state, ctx, effect.amount, true);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.to, (targets) => {
                 const proposed: PrimitiveEffectProposal[] = [];
@@ -34,7 +34,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             });
         }
         case "draw": {
-            const a = evalAmount(state, ctx, effect.count);
+            const a = evalAmount(state, ctx, effect.count, true);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.who, (targets) => {
                 const proposed: PrimitiveEffectProposal[] = [];
@@ -46,7 +46,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             });
         }
         case "gainLife": {
-            const a = evalAmount(state, ctx, effect.amount);
+            const a = evalAmount(state, ctx, effect.amount, true);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.who, (targets) => {
                 const proposed: PrimitiveEffectProposal[] = [];
@@ -58,7 +58,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             });
         }
         case "loseLife": {
-            const a = evalAmount(state, ctx, effect.amount);
+            const a = evalAmount(state, ctx, effect.amount, true);
             if (!a.ok) return a;
             return withTargets(state, ctx, effect.who, (targets) => {
                 const proposed: PrimitiveEffectProposal[] = [];
@@ -70,7 +70,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             });
         }
         case "payLife": {
-            const a = evalAmount(state, ctx, effect.amount);
+            const a = evalAmount(state, ctx, effect.amount, true);
             if (!a.ok) return a;
             const proposed: PrimitiveEffectProposal = { kind: "proposed", event: { kind: "loseLife", amount: a.value, who: ctx.controller, source: ctx.sourceSnapshot, payingCost: true } };
             return goodResult([proposed]);
@@ -161,7 +161,7 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
             });
         }
         case "addMana": {
-            const a = evalAmount(state, ctx, effect.amount);
+            const a = evalAmount(state, ctx, effect.amount, true);
             if (!a.ok) return a;
 
             let manaTypes: ManaType[] = [];
@@ -194,12 +194,15 @@ export function preparePrimitiveEffect(state: GameState, ctx: EffectContext, eff
         case "applyContinuousEffect": {
             const { template } = effect;
             const { affects } = template;
-            const propose = (resolved: ResolvedAppliedEffect["affects"]): PrimitiveEffectProposal[] => [
-                { kind: "inline", operation: { kind: "applyContinuousEffect", template: { ...template, affects: resolved } } },
+            const mods = lockModifications(state, ctx, template);
+            if (!mods.ok) return mods;
+
+            const propose = (resolved: ResolvedAppliedEffect["affects"], modifications: LockedModification[]): PrimitiveEffectProposal[] => [
+                { kind: "inline", operation: { kind: "applyContinuousEffect", template: { ...template, affects: resolved, modifications } } },
             ];
 
-            if (affects.kind !== "target") return goodResult(propose(affects));
-            return withTargets(state, ctx, affects.target, (targets) => goodResult(propose({ kind: "objects", ids: targets.flatMap((t) => (t.kind === "object" ? [t.id] : [])) })));
+            if (affects.kind !== "target") return goodResult(propose(affects, mods.value));
+            return withTargets(state, ctx, affects.target, (targets) => goodResult(propose({ kind: "objects", ids: targets.flatMap((t) => (t.kind === "object" ? [t.id] : [])) }, mods.value)));
         }
         case "createDelayedTrigger": {
             let delayedBindings: Bindings = {};

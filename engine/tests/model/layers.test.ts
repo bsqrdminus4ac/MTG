@@ -3,7 +3,7 @@ import { stabilize } from "../../src/flow/priority";
 import type { Ability } from "../../src/model/abilities";
 import type { CardDefinition } from "../../src/model/characteristics";
 import { getCharacteristics, hasKeyword } from "../../src/model/characteristics";
-import type { Modification, ObjectMatch } from "../../src/model/continuous";
+import type { LockedModification, ObjectMatch } from "../../src/model/continuous";
 import type { ObjectPredicate } from "../../src/model/evaluation/predicates";
 import { cardDefId, playerId } from "../../src/model/ids";
 import type { GameState } from "../../src/model/state";
@@ -46,7 +46,7 @@ function creatureDefinition(id: string, power = 2, toughness = 2, abilities: Abi
     };
 }
 
-function staticPermanent(id: string, modification: Modification): CardDefinition {
+function staticPermanent(id: string, modification: LockedModification): CardDefinition {
     const staticAbility: Ability = {
         kind: "static",
         activeZones: ["battlefield"],
@@ -356,7 +356,7 @@ describe("characteristic layers", () => {
         let state = entered.state;
         const effects = [];
         for (const kind of order) {
-            const modification: Modification = kind === "setPT" ? { kind, power: 1, toughness: 1 } : { kind, power: 1, toughness: 1 };
+            const modification: LockedModification = kind === "setPT" ? { kind, power: 1, toughness: 1 } : { kind, power: 1, toughness: 1 };
             const [nextState, effect] = makeContinuousEffect(state, {
                 source: entered.newId,
                 controller: alice,

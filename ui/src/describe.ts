@@ -51,6 +51,34 @@ function unreachable(value: never): never {
 
 const signed = (n: number): string => (n >= 0 ? `+${n}` : `${n}`);
 
+function describePTAmounts(power: Amount, toughness: Amount, modify: boolean): string {
+  const labels = new Map<string, string>();
+  const clauseAmounts: Amount[] = [];
+  const labelFor = (amount: Amount): string => {
+      const key = JSON.stringify(amount);
+      const existing = labels.get(key);
+      if (existing) return existing;
+      const label = labels.size === 0 ? "X" : "Y";
+      labels.set(key, label);
+      clauseAmounts.push(amount);
+      return label;
+  };
+  const describePart = (amount: Amount): string => {
+      if (typeof amount === "number") return modify ? signed(amount) : String(amount);
+      return modify ? `+${labelFor(amount)}` : labelFor(amount);
+  };
+  const description = `${describePart(power)}/${describePart(toughness)}`;
+  if (labels.size === 0) return description;
+  const clauses = clauseAmounts.map((amount) => {
+      const label = labelFor(amount);
+      const described = typeof amount !== "number" && amount.kind === "bound"
+          ? `the value bound as ${amount.name}`
+          : describeAmount(amount);
+      return `${label} is ${described}`;
+  });
+  return `${description}, where ${clauses.join(" and ")}`;
+}
+
 /** A card's name, or "#id" when the object no longer exists (e.g. it changed zones since an event). */
 export const nameOf = (state: GameState, id: ObjectId, includeId?: boolean): string => {
   const name = getCharacteristics(state, id)?.name;
@@ -100,9 +128,9 @@ export function describePool(pool: ManaPool): string {
 export function describeModification(m: Modification): string {
   switch (m.kind) {
       case "modifyPT":
-          return `get ${signed(m.power)}/${signed(m.toughness)}`;
+          return `get ${describePTAmounts(m.power, m.toughness, true)}`;
       case "setPT":
-          return `has base ${m.power}/${m.toughness}`;
+          return `has base ${describePTAmounts(m.power, m.toughness, false)}`;
       case "setTypes":
           return `becomes ${m.types.join(" and ")}`;
       case "addTypes":
@@ -680,6 +708,11 @@ export function describeAmount(a: Amount): string {
             return `$${a.name}`;
         case "count": {
             const zones = a.zones ?? ["battlefield"];
+            if (zones.length === 1 && zones[0] === "battlefield" && a.filter.kind === "all") {
+                const creature = a.filter.of.some((part) => part.kind === "hasType" && part.type === "Creature");
+                const controlledByYou = a.filter.of.some((part) => part.kind === "controlledBy" && part.who === "you");
+                if (creature && controlledByYou) return "the number of creatures you control";
+            }
             return `the number of ${describeObjectPredicate(a.filter)} in ${zones.join(" or ")}`;
         }
         case "characteristic":
