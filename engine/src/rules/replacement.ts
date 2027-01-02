@@ -3,7 +3,7 @@ import { assertNever, pushValue, type OfKind } from "../core/util";
 import { getAllAbilities } from "../model/characteristics";
 import type { ReplacementData } from "../model/continuous";
 import type { Effect } from "../model/effects";
-import { evalAmount } from "../model/evaluation/amounts";
+import { evalAmount, type AmountScope } from "../model/evaluation/amounts";
 import { evalProposedEventPredicate } from "../model/evaluation/evalPredicates";
 import type { GameEvent, ProposedEvent } from "../model/events";
 import type { ObjectId, PlayerId } from "../model/ids";
@@ -219,7 +219,22 @@ export function applyReplacementToEvent(state: GameState, proposedEvent: Propose
         }
         case "modifyAmount": {
             if (!("amount" in proposedEvent)) return fail("Amount modification events can only be applied to event types with amounts in them, not" + proposedEvent.kind);
-            const newAmount = Math.max(0, replacement.modification.action.ops.reduce(applyOp, proposedEvent.amount));
+            let currentAmount = proposedEvent.amount;
+            const scope: AmountScope = { source: replacement.sourceSnapshot.id, controller: replacement.controller, bindings: {}, sourceSnapshot: replacement.sourceSnapshot };
+            let times = 1;
+            if (replacement.modification.action.times !== undefined) {
+                const resolvedTimes = evalAmount(state, scope, replacement.modification.action.times, true);
+                if (!resolvedTimes.ok) return fail("Failed to resolve amount modification times: " + resolvedTimes.error);
+                times = resolvedTimes.value;
+            }
+            for (let repetition = 0; repetition < times; repetition++) {
+                for (const op of replacement.modification.action.ops) {
+                    const resolvedOp = evalAmount(state, scope, op.value);
+                    if (!resolvedOp.ok) return fail("Failed to resolve amount operation value: " + resolvedOp.error);
+                    currentAmount = applyOp(currentAmount, { ...op, value: resolvedOp.value });
+                }
+            }
+            const newAmount = Math.max(0, currentAmount);
             if (newAmount <= 0) {
                 // If an event would now deal 0 damage, gain/lose 0 life, etc, treat it as skipped
                 return { ok: true, kind: "replaced", now: [], then: [], replacement, systemEvent: skipEvent };
@@ -257,7 +272,7 @@ export function updateEntersWith(state: GameState, event: OfKind<ProposedEvent, 
     });
 }
 
-export function applyOp(amount: number, op: AmountOp): number {
+export function applyOp(amount: number, op: AmountOp<number>): number {
     switch (op.op) {
         case "set":
             return op.value;

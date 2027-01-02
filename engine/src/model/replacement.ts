@@ -14,13 +14,13 @@ import { previewEntering } from "./zones";
 export type ReplacementModification = { kind: "replace"; when: ProposedEventPredicate; action: ReplacementAction; description: string; isOptional?: boolean; limitPerTurn?: number };
 
 export type EnterWithAction = { tapped?: boolean; counters?: Record<string, Amount> };
-export type AmountOp = { op: "set"; value: number } | { op: "add"; value: number } | { op: "subtract"; value: number } | { op: "multiply"; value: number; round: "up" | "down" };
+export type AmountOp<A> = { op: "set"; value: A } | { op: "add"; value: A } | { op: "subtract"; value: A } | { op: "multiply"; value: A; round: "up" | "down" };
 
 export type ReplacementAction =
     | { kind: "skip" }
     | { kind: "changeDestination"; to: Zone }
     | { kind: "instead"; do: Effect[] }
-    | { kind: "modifyAmount"; ops: AmountOp[] }
+    | { kind: "modifyAmount"; ops: AmountOp<Amount>[]; times?: Amount }
     | { kind: "asEnters"; do: readonly AsEntersEffect[] };;
 
 export type ReplacementResult = FlowResult<{ resume: ReplacementContinuation }>;

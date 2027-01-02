@@ -60,6 +60,10 @@ export function subtractManaCosts(a: ManaCost | null, b: ManaCost | null, allowN
     return { generic: allowNegatives ? generic : Math.max(0, generic), pips };
 }
 
+export function scaleManaCost(cost: ManaCost, factor: number): ManaCost {
+    return cost.generic === 0 && cost.pips.length === 0 ? cost : { generic: cost.generic * factor, pips: Array.from({ length: factor }, () => cost.pips).flat() };
+}
+
 export const colorIdentity = (cost: ManaCost): Color[] => [...new Set(cost.pips.flatMap((c) => (c === "C" ? [] : c)))];
 
 

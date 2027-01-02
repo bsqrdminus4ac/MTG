@@ -36,7 +36,9 @@ export function calculateFinalCost(state: GameState, scope: EvalScope, ability: 
         }
     }
 
-    const [finalMana, additionalCosts, changes] = getTotalCostModifications(state, scope, ability, mana);
+    const modResult = getTotalCostModifications(state, scope, ability, mana);
+    if (!modResult.ok) return modResult;
+    const [finalMana, additionalCosts, changes] = modResult.value;
     const resolvedAdditional = resolveOptionals(state, scope, additionalCosts).filter((c) => c.kind !== "mana");
     const finalNonMana: ResolvedCostComponent[] = [];
     for (const cost of [...nonMana, ...resolvedAdditional]) {

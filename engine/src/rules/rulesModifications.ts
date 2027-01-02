@@ -1,14 +1,15 @@
-import { isTrue } from "../core/result";
+import { goodResult, isTrue, type Result } from "../core/result";
 import { addToMapArray, assertNever } from "../core/util";
 import type { AbilityOfKind, AbilityRef } from "../model/abilities";
 import type { ObjectSnapshot } from "../model/characteristics";
 import { getAllAbilities, snapshotObject } from "../model/characteristics";
 import { isRulesModification, type RulesModData, type RulesModification } from "../model/continuous";
 import type { NonManaCost } from "../model/costs";
+import { evalAmount, type AmountScope } from "../model/evaluation/amounts";
 import { evalObjectPredicate, evalPlayerPredicate } from "../model/evaluation/evalPredicates";
 import type { EffectId, ObjectId, PlayerId, RulesModKey } from "../model/ids";
 import { memoByState, refKey, storedKey } from "../model/layers";
-import { combineManaCosts, subtractManaCosts, type ManaCost } from "../model/mana";
+import { combineManaCosts, scaleManaCost, subtractManaCosts, type ManaCost } from "../model/mana";
 import type { AttackableTarget, EvalScope, GameState } from "../model/state";
 
 export const rulesModStoredKey = (id: EffectId, modIndex: number) => `${storedKey(id)}#${modIndex}` as RulesModKey;
@@ -135,9 +136,9 @@ export function getTotalCostModifications(
     scope: EvalScope,
     ability: AbilityOfKind<"spell" | "activated">,
     startingCost: ManaCost | null,
-): [ManaCost | null, readonly NonManaCost[], readonly { source: ObjectId; sourceName: string }[]] {
+): Result<[ManaCost | null, readonly NonManaCost[], readonly { source: ObjectId; sourceName: string }[]]> {
     const restrictions = getActiveRulesModifications(state).get("modifyCost");
-    if (!restrictions) return [startingCost, [], []];
+    if (!restrictions) return goodResult([startingCost, [], []]);
     const sourceSnapshot = snapshotObject(state, scope.source);
     const increases: ManaCost[] = [];
     const reductions: ManaCost[] = [];
@@ -148,14 +149,19 @@ export function getTotalCostModifications(
         if (restriction.modification.kind !== "modifyCost") continue;
         if (restriction.modification.costOf !== ability.kind) continue;
         if (!restriction.modification.includeManaAbilities && ability.kind === "activated" && ability.isManaAbility) continue;
+        const restrictionScope: AmountScope = { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {}, sourceSnapshot: restriction.sourceSnapshot };
         if (
             rulesModAffectsPlayer(state, scope.controller, restriction) &&
-            (!restriction.modification.what ||
-                (sourceSnapshot &&
-                    isTrue(evalObjectPredicate(state, { source: restriction.sourceSnapshot.id, controller: restriction.controller, bindings: {} }, sourceSnapshot, restriction.modification.what))))
+            (!restriction.modification.what || (sourceSnapshot && isTrue(evalObjectPredicate(state, restrictionScope, sourceSnapshot, restriction.modification.what))))
         ) {
-            if (restriction.modification.increase) increases.push(restriction.modification.increase);
-            if (restriction.modification.reduce) reductions.push(restriction.modification.reduce);
+            let times = 1;
+            if (restriction.modification.times) {
+                const timeAmount = evalAmount(state, restrictionScope, restriction.modification.times, true);
+                if (!timeAmount.ok) return timeAmount;
+                times = timeAmount.value;
+            }
+            if (restriction.modification.increase) increases.push(times > 1 ? scaleManaCost(restriction.modification.increase, times) : restriction.modification.increase);
+            if (restriction.modification.reduce) reductions.push(times > 1 ? scaleManaCost(restriction.modification.reduce, times) : restriction.modification.reduce);
             if (restriction.modification.manaCostFloor) costFloor = costFloor ? Math.max(costFloor, restriction.modification.manaCostFloor) : restriction.modification.manaCostFloor;
             if (restriction.modification.addComponents) additionalCosts.push(...restriction.modification.addComponents);
             changes.push({ source: restriction.sourceSnapshot.id, sourceName: restriction.sourceSnapshot.chars.name });
@@ -165,7 +171,7 @@ export function getTotalCostModifications(
     currentCost = increases.reduce((total, next) => combineManaCosts(total, next), currentCost);
     currentCost = reductions.reduce((total, next) => subtractManaCosts(total, next), currentCost);
     if (costFloor && currentCost) currentCost = { generic: Math.max(currentCost.generic, costFloor - currentCost.pips.length), pips: currentCost.pips };
-    return [currentCost, additionalCosts, changes];
+    return goodResult([currentCost, additionalCosts, changes]);
 }
 
 export function getActiveRulesModifications(state: GameState): RulesModInfo {

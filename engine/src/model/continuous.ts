@@ -82,6 +82,8 @@ export type PlayerRulesModification =
           what?: ObjectPredicate;
           increase?: ManaCost;
           reduce?: ManaCost;
+          /** The number of times to apply the modification, such as "costs one less for each creature you control" */
+          times?: Amount;
           /** Prevents the total mana in a cost from being below a given number */
           manaCostFloor?: number;
           includeManaAbilities?: boolean;

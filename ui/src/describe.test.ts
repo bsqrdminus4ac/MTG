@@ -124,8 +124,18 @@ describe("text describers", () => {
                 what: { kind: "hasType", type: "Creature" },
                 increase: { generic: 1, pips: [] },
                 reduce: { generic: 0, pips: ["G"] },
+                times: {
+                    kind: "count",
+                    filter: {
+                        kind: "all",
+                        of: [
+                            { kind: "hasType", type: "Creature" },
+                            { kind: "controlledBy", who: "you" },
+                        ],
+                    },
+                },
             }),
-        ).toBe("spells whose source is a creature cost {1} more to cast and cost {G} less to cast");
+        ).toBe("spells whose source is a creature cost {1} more to cast for each creature you control and cost {G} less to cast for each creature you control");
         expect(
             describeModification({
                 kind: "modifyCost",
@@ -179,10 +189,20 @@ describe("text describers", () => {
                         { op: "subtract", value: 1 },
                         { op: "set", value: 5 },
                     ],
+                    times: {
+                        kind: "count",
+                        filter: {
+                            kind: "all",
+                            of: [
+                                { kind: "hasType", type: "Creature" },
+                                { kind: "controlledBy", who: "you" },
+                            ],
+                        },
+                    },
                 },
                 description: "",
             }),
-        ).toBe("modify the amount by add 2, then multiply it by 2, rounding up, then subtract 1, then set it to 5 when you would be dealt damage");
+        ).toBe("modify the amount by add 2, then multiply it by 2, rounding up, then subtract 1, then set it to 5 for each creature you control when you would be dealt damage");
     });
 
     test("static abilities describe their affected objects and all modifications", () => {

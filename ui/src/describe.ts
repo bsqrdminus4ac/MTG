@@ -177,7 +177,11 @@ export function describeModification(m: Modification): string {
           const source = m.what ? (m.costOf === "spell" ? ` whose source ${describeObjectCondition(m.what)}` : ` of ${describeObjectPredicate(m.what)}`) : "";
           const action = m.costOf === "spell" ? "cast" : "activate";
           const manaAbilities = m.costOf === "activated" && !m.includeManaAbilities ? " (excluding mana abilities)" : "";
-          const changes = [...(m.increase ? [`cost ${describeManaCost(m.increase)} more to ${action}`] : []), ...(m.reduce ? [`cost ${describeManaCost(m.reduce)} less to ${action}`] : [])];
+          const times = m.times !== undefined ? ` for each ${describeAmountForEach(m.times)}` : "";
+          const changes = [
+              ...(m.increase ? [`cost ${describeManaCost(m.increase)} more to ${action}${times}`] : []),
+              ...(m.reduce ? [`cost ${describeManaCost(m.reduce)} less to ${action}${times}`] : []),
+          ];
           if (changes.length === 0) return `${subject}${source} have no cost modification`;
           return `${subject}${source}${manaAbilities} ${changes.join(" and ")}`;
       }
@@ -251,22 +255,40 @@ function describeReplacementAction(action: Extract<Modification, { kind: "replac
         case "instead":
             return `do ${describeEffects(action.do)} instead`;
         case "modifyAmount":
-            return `modify the amount by ${action.ops.map(describeAmountOp).join(", then ")}`;
+            return `modify the amount by ${action.ops.map(describeAmountOp).join(", then ")}${action.times !== undefined ? ` for each ${describeAmountForEach(action.times)}` : ""}`;
         default:
             return unreachable(action);
     }
 }
 
-function describeAmountOp(op: AmountOp): string {
+function describeAmountForEach(amount: Amount): string {
+    if (typeof amount !== "number" && amount.kind === "count") {
+        const zones = amount.zones ?? ["battlefield"];
+        const creature = amount.filter.kind === "all"
+            ? amount.filter.of.some((part) => part.kind === "hasType" && part.type === "Creature")
+            : amount.filter.kind === "hasType" && amount.filter.type === "Creature";
+        const controlledByYou = amount.filter.kind === "all"
+            && amount.filter.of.some((part) => part.kind === "controlledBy" && part.who === "you");
+        if (creature && controlledByYou && zones.length === 1 && zones[0] === "battlefield") {
+            return "creature you control";
+        }
+        const predicate = describeObjectPredicate(amount.filter);
+        const barePredicate = predicate.replace(/^an? /, "");
+        return `${barePredicate}${zones.length === 1 ? ` in ${zones[0]}` : ` in ${zones.join(" or ")}`}`;
+    }
+    return describeAmount(amount).replace(/^the (?:number of )?/, "");
+}
+
+function describeAmountOp(op: AmountOp<Amount>): string {
     switch (op.op) {
         case "set":
-            return `set it to ${op.value}`;
+            return `set it to ${describeAmount(op.value)}`;
         case "add":
-            return `add ${op.value}`;
+            return `add ${describeAmount(op.value)}`;
         case "subtract":
-            return `subtract ${op.value}`;
+            return `subtract ${describeAmount(op.value)}`;
         case "multiply":
-            return `multiply it by ${op.value}, rounding ${op.round}`;
+            return `multiply it by ${describeAmount(op.value)}, rounding ${op.round}`;
         default:
             return unreachable(op);
     }

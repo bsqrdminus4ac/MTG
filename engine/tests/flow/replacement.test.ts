@@ -10,6 +10,7 @@ import type { CardDefinition } from "../../src/model/characteristics";
 import { snapshotObject } from "../../src/model/characteristics";
 import type { StaticEffect } from "../../src/model/continuous";
 import type { Effect, EffectContext, PrimitiveEffect } from "../../src/model/effects";
+import type { Amount } from "../../src/model/evaluation/amounts";
 import * as amounts from "../../src/model/evaluation/amounts";
 import type { ProposedEventPredicate } from "../../src/model/evaluation/predicates";
 import type { GameEvent, ProposedEvent } from "../../src/model/events";
@@ -228,7 +229,7 @@ function damageReplacement(id: string, name: string, affects: StaticEffect["affe
     });
 }
 
-function amountModificationReplacement(id: string, name: string, ops: AmountOp[]): CardDefinition {
+function amountModificationReplacement(id: string, name: string, ops: AmountOp<Amount>[], times?: Amount): CardDefinition {
     return replacementCard(
         id,
         name,
@@ -236,7 +237,7 @@ function amountModificationReplacement(id: string, name: string, ops: AmountOp[]
         {
             kind: "replace",
             when: { kind: "gainLife", player: { kind: "anyPlayer" } },
-            action: { kind: "modifyAmount", ops },
+            action: { kind: "modifyAmount", ops, ...(times !== undefined ? { times } : {}) },
             description: "Modify gained life amounts.",
         },
     );
@@ -890,7 +891,7 @@ describe("replacement flow coverage", () => {
         ["add", [{ op: "add", value: 3 }], 25],
         ["subtract", [{ op: "subtract", value: 3 }], 20],
         ["multiply", [{ op: "multiply", value: 2, round: "down" }], 24],
-    ] satisfies [string, AmountOp[], number][])("modifies gained life with %s", (_label, ops, expectedLife) => {
+    ] satisfies [string, AmountOp<Amount>[], number][])("modifies gained life with %s", (_label, ops, expectedLife) => {
         const replacement = amountModificationReplacement(`modify-life-${_label}`, `${_label} Life`, ops);
         const { state } = setupWithReplacements([replacement]);
         const source = Object.values(state.objects).find((object) => object.definitionId === replacement.id);
@@ -909,6 +910,21 @@ describe("replacement flow coverage", () => {
         } else {
             expect(result.events).toContainEqual(expect.objectContaining({ type: "eventSkipped", sourceName: replacement.name }));
         }
+    });
+
+    test("applies amount modifications the resolved number of times", () => {
+        const replacement = amountModificationReplacement("repeat-life", "Repeat Life", [{ op: "add", value: 2 }], 3);
+        const { state } = setupWithReplacements([replacement]);
+        const source = Object.values(state.objects).find((object) => object.definitionId === replacement.id);
+        if (!source) throw new Error("Expected the replacement source");
+
+        const result = resolvePrimitiveThroughReplacement(state, effectContext(state, source.id), {
+            kind: "gainLife",
+            who: { kind: "player", who: "controller" },
+            amount: 2,
+        });
+
+        expect(result.state.players[alice]?.life).toBe(28);
     });
 
     test("rounds multiplied amounts up or down", () => {
@@ -1077,7 +1093,7 @@ describe("replacement flow coverage", () => {
         ["doubled", [{ op: "multiply", value: 2, round: "down" }], 14],
         ["reduced", [{ op: "subtract", value: 1 }], 18],
         ["set", [{ op: "set", value: 4 }], 16],
-    ] satisfies [string, AmountOp[], number][])("damage to a player can be %s", (_label, ops, expectedLife) => {
+    ] satisfies [string, AmountOp<Amount>[], number][])("damage to a player can be %s", (_label, ops, expectedLife) => {
         const replacement = damageReplacement(
             `damage-player-${_label}`,
             `${_label} Player Damage`,
@@ -1121,7 +1137,7 @@ describe("replacement flow coverage", () => {
         ["doubled", [{ op: "multiply", value: 2, round: "down" }], 6],
         ["reduced", [{ op: "subtract", value: 1 }], 2],
         ["set", [{ op: "set", value: 4 }], 4],
-    ] satisfies [string, AmountOp[], number][])("damage to a creature can be %s", (_label, ops, expectedDamage) => {
+    ] satisfies [string, AmountOp<Amount>[], number][])("damage to a creature can be %s", (_label, ops, expectedDamage) => {
         const replacement = damageReplacement(
             `damage-creature-${_label}`,
             `${_label} Creature Damage`,
@@ -1167,7 +1183,7 @@ describe("replacement flow coverage", () => {
         ["doubled", [{ op: "multiply", value: 2, round: "down" }], 6],
         ["reduced", [{ op: "subtract", value: 1 }], 2],
         ["set", [{ op: "set", value: 4 }], 4],
-    ] satisfies [string, AmountOp[], number][])("damage to planeswalker loyalty can be %s", (_label, ops, expectedLoss) => {
+    ] satisfies [string, AmountOp<Amount>[], number][])("damage to planeswalker loyalty can be %s", (_label, ops, expectedLoss) => {
         const replacement = damageReplacement(
             `damage-planeswalker-${_label}`,
             `${_label} Planeswalker Damage`,

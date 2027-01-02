@@ -163,18 +163,18 @@ export const whenThisDies = (): EventTrigger => ({ event: "cardMoved", when: { k
 export const affectsAllPlayers: PlayerMatch = { kind: "matchingPlayers", filter: { kind: "anyPlayer" } };
 export const affectsYou: PlayerMatch = { kind: "matchingPlayers", filter: { kind: "you" } };
 
-export const costsMore = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean): RulesModification => ({
+export const costsMore = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean, times?: Amount): RulesModification => ({
     kind: "modifyCost",
     costOf,
     increase: parseCost(amount),
-    ...omitUndefined({ what, includeManaAbilities }),
+    ...omitUndefined({ what, includeManaAbilities, times }),
 });
 
-export const costsLess = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean): RulesModification => ({
+export const costsLess = (costOf: "spell" | "activated", amount: ManaCost | string, what?: ObjectPredicate, includeManaAbilities?: boolean, times?: Amount): RulesModification => ({
     kind: "modifyCost",
     costOf,
     reduce: parseCost(amount),
-    ...omitUndefined({ what, includeManaAbilities }),
+    ...omitUndefined({ what, includeManaAbilities, times }),
 });
 
 export const payLifeOrEnterTapped = (amount: number): AsEntersEffect[] => {
